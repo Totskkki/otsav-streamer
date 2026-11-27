@@ -10,6 +10,8 @@ config.json
 # Build outputs (large binaries)
 build/
 output/
+ffmpeg/
+node_modules/
 
 # Python & runtime state
 __pycache__/
@@ -30,6 +32,8 @@ config.json
 # Build outputs (large binaries)
 build/
 output/
+ffmpeg/
+node_modules/
 
 # Python & runtime state
 __pycache__/

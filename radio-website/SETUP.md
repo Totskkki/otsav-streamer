@@ -8,7 +8,7 @@ Result:
 
 ## 1. Clone the repo on the VPS
     sudo apt-get update && sudo apt-get install -y git
-    sudo git clone https://github.com/YOUR-USERNAME/otsav-streamer.git /opt/radio-site
+    sudo git clone https://github.com/Totskkki/otsav-streamer.git /opt/radio-site
 
 ## 2. Configure & install the service (on the VPS)
     cd /opt/radio-site/radio-website

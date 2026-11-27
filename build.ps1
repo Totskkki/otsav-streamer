@@ -24,7 +24,7 @@ await rcedit("build/otsav-streamer.exe", {
   "version-string": {
     ProductName: "OtsAV Streamer",
     FileDescription: "OtsAV Shoutcast Streamer",
-    CompanyName: "96.9 Energy FM Radyo Astig Koronadal",
+    CompanyName: "DevJoven",
     OriginalFilename: "otsav-streamer.exe",
     InternalName: "otsav-streamer"
   }

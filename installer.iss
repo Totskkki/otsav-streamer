@@ -1,11 +1,11 @@
-; Inno Setup 6 script for OtsAV Shoutcast Streamer (96.9 Radyo Astig)
+; Inno Setup 6 script for OtsAV Shoutcast Streamer (DevJoven)
 ; Build with build.ps1 (it prepares the "build" folder first).
 
 [Setup]
 AppId={{AE227499-48B6-42BA-83B9-C0F5E6BDC948}
 AppName=OtsAV Shoutcast Streamer
 AppVersion=1.0.0
-AppPublisher=96.9 Energy FM Radyo Astig Koronadal
+AppPublisher=DevJoven
 DefaultDirName={autopf}\OtsAV Streamer
 DefaultGroupName=OtsAV Streamer
 DisableProgramGroupPage=yes

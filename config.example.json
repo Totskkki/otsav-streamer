@@ -12,5 +12,5 @@
   "dashboardPassword": "",
   "silenceDb": -50,
   "silenceSeconds": 10,
-  "station": { "name": "96.9 Radyo Astig", "genre": "Various", "public": 0 }
+  "station": { "name": "My Station", "genre": "Various", "public": 0 }
 }
