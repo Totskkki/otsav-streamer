@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>%%NAME%% - Listen Live</title>
+  <meta name="description" content="Listen live to %%NAME%%. Uninterrupted audio, whatever Facebook does.">
+  <meta name="theme-color" content="#0B1120">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="%%NAME%% - Listen Live">
+  <meta property="og:description" content="Tap to listen live. No muted music, no interruptions.">
+  <meta property="og:image" content="%%ORIGIN%%/app/og.png">
+  <link rel="icon" type="image/png" href="/app/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #070B14;
+      --bg-navy: #0F172A;
+      --surface: rgba(17, 25, 45, 0.72);
+      --surface-hover: rgba(30, 41, 68, 0.85);
+      --surface-solid: #131D35;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --text-dim: #64748B;
+      --accent: #FF6B0B;
+      --accent-light: #FF8A3D;
+      --accent-glow: rgba(255, 107, 11, 0.42);
+      --live: #22C55E;
+      --live-bg: rgba(34, 197, 94, 0.14);
+      --fb: #1877F2;
+      --fb-hover: #166FE5;
+      --warn-bg: rgba(245, 158, 11, 0.10);
+      --warn-border: rgba(245, 158, 11, 0.28);
+      --warn-text: #FDE68A;
+      --radius-xl: 28px;
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --vol-pct: 100%;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      height: 100%;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100%;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background-color: var(--bg-deep);
+      background-image:
+        radial-gradient(900px 520px at 15% -10%, rgba(37, 99, 235, 0.24), transparent 65%),
+        radial-gradient(700px 460px at 88% 8%, rgba(255, 107, 11, 0.16), transparent 62%),
+        radial-gradient(900px 600px at 50% 100%, rgba(15, 23, 42, 0.9), var(--bg-deep));
+      background-attachment: fixed;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: max(20px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 20px;
+    }
+
+    /* Top brand bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 4px 2px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .logo-wrap {
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      background: #ffffff;
+      padding: 4px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+
+    .logo {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    .brand-text {
+      min-width: 0;
+    }
+
+    .brand-text h1 {
+      font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+      font-size: clamp(19px, 3vw, 24px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-text .sub {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .pill-listeners {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex: none;
+    }
+
+    .pill-listeners:empty {
+      display: none;
+    }
+
+    .pill-listeners .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--live);
+      box-shadow: 0 0 8px var(--live);
+    }
+
+    /* Main responsive grid */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Hero Player Card */
+    .player-card {
+      padding: 28px 22px 24px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .player-card::before {
+      content: "";
+      position: absolute;
+      inset: -120px auto auto 50%;
+      width: 340px;
+      height: 240px;
+      transform: translateX(-50%);
+      background: radial-gradient(circle, rgba(255, 107, 11, 0.22) 0%, transparent 70%);
+      pointer-events: none;
+      opacity: 0.55;
+      transition: opacity 0.4s ease;
+    }
+
+    .player-card.is-live::before {
+      opacity: 1;
+    }
+
+    /* Status badge with equalizer */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      transition: background 0.25s, color 0.25s, border-color 0.25s;
+      position: relative;
+      z-index: 1;
+    }
+
+    .status-pill.live {
+      background: var(--live-bg);
+      border-color: rgba(34, 197, 94, 0.35);
+      color: #4ADE80;
+    }
+
+    .eq {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2.5px;
+      height: 12px;
+    }
+
+    .eq span {
+      width: 2.5px;
+      height: 4px;
+      border-radius: 2px;
+      background: currentColor;
+      transition: height 0.2s ease;
+    }
+
+    .status-pill.live .eq span {
+      animation: eq-bounce 0.9s ease-in-out infinite;
+    }
+
+    .status-pill.live .eq span:nth-child(2) { animation-delay: 0.18s; }
+    .status-pill.live .eq span:nth-child(3) { animation-delay: 0.36s; }
+    .status-pill.live .eq span:nth-child(4) { animation-delay: 0.12s; }
+
+    @keyframes eq-bounce {
+      0%, 100% { height: 3px; }
+      50% { height: 12px; }
+    }
+
+    /* Play button */
+    .play-stage {
+      position: relative;
+      margin: 26px 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1;
+    }
+
+    .play-ring {
+      position: absolute;
+      width: 116px;
+      height: 116px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 107, 11, 0.32);
+      opacity: 0;
+      transform: scale(0.92);
+      pointer-events: none;
+    }
+
+    .player-card.is-live .play-ring {
+      animation: pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    @keyframes pulse-ring {
+      0% { opacity: 0.7; transform: scale(0.96); }
+      100% { opacity: 0; transform: scale(1.36); }
+    }
+
+    #play {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      border: 0;
+      cursor: pointer;
+      background: linear-gradient(145deg, var(--accent-light), var(--accent));
+      color: #fff;
+      box-shadow: 0 14px 34px var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.16s ease, box-shadow 0.2s ease, filter 0.2s ease;
+      position: relative;
+      z-index: 2;
+    }
+
+    #play:hover {
+      transform: translateY(-2px) scale(1.03);
+      box-shadow: 0 18px 40px rgba(255, 107, 11, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    }
+
+    #play:active {
+      transform: scale(0.95);
+    }
+
+    #play:focus-visible {
+      outline: 3px solid rgba(255, 138, 61, 0.65);
+      outline-offset: 4px;
+    }
+
+    #play svg {
+      width: 40px;
+      height: 40px;
+      fill: currentColor;
+    }
+
+    #play .playi {
+      margin-left: 4px;
+    }
+
+    #play .pause {
+      display: none;
+    }
+
+    #play.on .pause {
+      display: block;
+    }
+
+    #play.on .playi {
+      display: none;
+    }
+
+    /* Now playing info */
+    .now-box {
+      width: 100%;
+      padding: 18px 16px;
+      border-radius: var(--radius-lg);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      position: relative;
+      z-index: 1;
+    }
+
+    .lbl {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 6px;
+    }
+
+    #song {
+      font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+      font-size: clamp(18px, 2.8vw, 22px);
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      line-height: 1.3;
+      word-break: break-word;
+      min-height: 28px;
+    }
+
+    /* Volume control */
+    .vol-row {
+      width: 100%;
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--border);
+      position: relative;
+      z-index: 1;
+    }
+
+    .mute-btn {
+      background: none;
+      border: 0;
+      padding: 4px;
+      margin: 0;
+      color: var(--text-secondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .mute-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .mute-btn svg {
+      width: 20px;
+      height: 20px;
+      fill: currentColor;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(
+        to right,
+        var(--accent) 0%,
+        var(--accent) var(--vol-pct),
+        rgba(255, 255, 255, 0.14) var(--vol-pct),
+        rgba(255, 255, 255, 0.14) 100%
+      );
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fff;
+      border: 2px solid var(--accent);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    #volv {
+      width: 40px;
+      text-align: right;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Action buttons */
+    .actions {
+      width: 100%;
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.14s ease;
+      min-height: 46px;
+    }
+
+    .btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn svg {
+      width: 17px;
+      height: 17px;
+      fill: currentColor;
+      flex: none;
+    }
+
+    .btn-fb {
+      grid-column: 1 / -1;
+      background: var(--fb);
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 8px 20px rgba(24, 119, 242, 0.28);
+    }
+
+    .btn-fb:hover {
+      background: var(--fb-hover);
+      border-color: transparent;
+    }
+
+    /* Side column (History + Tip) */
+    .side-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .hist-card {
+      padding: 20px 20px 16px;
+    }
+
+    .hist-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .hist-head .lbl {
+      margin: 0;
+    }
+
+    .hist-count {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-dim);
+    }
+
+    ul#hist {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      max-height: 360px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    }
+
+    ul#hist::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    ul#hist::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+    }
+
+    ul#hist li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 10px;
+      border-radius: 12px;
+      font-size: 14px;
+      transition: background 0.15s ease;
+    }
+
+    ul#hist li:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    ul#hist li + li {
+      border-top: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    ul#hist .track-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    ul#hist .idx {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-dim);
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    ul#hist li.is-now .idx {
+      background: var(--live-bg);
+      color: #4ADE80;
+    }
+
+    ul#hist .t {
+      color: var(--text);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      word-break: break-word;
+    }
+
+    ul#hist .when {
+      color: var(--text-dim);
+      font-size: 12px;
+      white-space: nowrap;
+      flex: none;
+    }
+
+    ul#hist .nowtag {
+      color: #4ADE80;
+      background: var(--live-bg);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .empty {
+      color: var(--text-secondary);
+      font-size: 14px;
+      text-align: center;
+      padding: 28px 12px;
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: var(--radius-md);
+      border: 1px dashed var(--border);
+    }
+
+    /* Facebook Live Notice */
+    .note {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 15px 16px;
+      border-radius: var(--radius-lg);
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .note-ico {
+      width: 20px;
+      height: 20px;
+      flex: none;
+      margin-top: 2px;
+      fill: #FBBF24;
+    }
+
+    .note b {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-dim);
+      padding-top: 4px;
+    }
+
+    /* Desktop two-column studio layout */
+    @media (min-width: 860px) {
+      .app {
+        padding: 32px 28px 40px;
+        gap: 24px;
+      }
+
+      .logo-wrap {
+        width: 64px;
+        height: 64px;
+        border-radius: 18px;
+      }
+
+      .grid {
+        grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+        gap: 22px;
+        align-items: stretch;
+      }
+
+      .player-card {
+        padding: 34px 30px 28px;
+        justify-content: space-between;
+      }
+
+      .side-col {
+        justify-content: space-between;
+      }
+
+      .hist-card {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+
+      ul#hist {
+        flex: 1;
+        max-height: 390px;
+      }
+    }
+
+    /* Small mobile refinements */
+    @media (max-width: 420px) {
+      .topbar {
+        flex-wrap: wrap;
+      }
+
+      .actions {
+        grid-template-columns: 1fr;
+      }
+
+      .player-card {
+        padding: 24px 16px 20px;
+      }
+
+      #play {
+        width: 88px;
+        height: 88px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-wrap">
+          <img class="logo" src="/app/logo.png" alt="%%NAME%%">
+        </div>
+        <div class="brand-text">
+          <h1 id="name">%%NAME%%</h1>
+          <p class="sub">Listen live, anywhere</p>
+        </div>
+      </div>
+      <div class="pill-listeners" id="listeners"></div>
+    </header>
+
+    <main class="grid">
+      <section class="card player-card" id="playerCard" aria-label="Live radio player">
+        <div class="status-pill" id="statusPill">
+          <span class="eq" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+          <span id="status">Press play to listen</span>
+        </div>
+
+        <div class="play-stage">
+          <span class="play-ring" aria-hidden="true"></span>
+          <button id="play" type="button" aria-label="Play">
+            <svg class="playi" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14z" />
+            </svg>
+            <svg class="pause" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 5a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 7 19h2a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 9 5H7zm8 0a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 15 19h2a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 17 5h-2z" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="now-box">
+          <span class="lbl">Now playing</span>
+          <div id="song">On air</div>
+        </div>
+
+        <div class="vol-row">
+          <button class="mute-btn" id="mute" type="button" aria-label="Mute">
+            <svg id="volIcon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a6.51 6.51 0 0 1 0 13.42v2.06A8.5 8.5 0 0 0 14 3.23z" />
+            </svg>
+          </button>
+          <input id="vol" type="range" min="0" max="100" value="100" aria-label="Volume">
+          <span id="volv">100%</span>
+        </div>
+
+        <div class="actions">
+          <a id="fb" class="btn btn-fb" href="#" target="_blank" rel="noopener" style="display:none">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M22 12a10 10 0 1 0-11.56 9.88v-6.99H7.9V12h2.54V9.8c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56V12h2.78l-.44 2.89h-2.34v6.99A10 10 0 0 0 22 12z" />
+            </svg>
+            Watch us on Facebook
+          </a>
+          <a class="btn" href="/listen.m3u">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" />
+            </svg>
+            Radio App / VLC
+          </a>
+          <button id="copy" class="btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81A2.99 2.99 0 0 0 6 9a3 3 0 1 0 0 6c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65a2.92 2.92 0 1 0 2.92-2.92z" />
+            </svg>
+            <span id="copyText">Share Link</span>
+          </button>
+        </div>
+      </section>
+
+      <aside class="side-col">
+        <section class="card hist-card" aria-label="Recently played songs">
+          <div class="hist-head">
+            <span class="lbl">Recently played</span>
+            <span class="hist-count" id="histCount"></span>
+          </div>
+          <ul id="hist"></ul>
+          <div class="empty" id="histempty">Songs will appear here as they play.</div>
+        </section>
+
+        <div class="note">
+          <svg class="note-ico" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z" />
+          </svg>
+          <div>
+            <b>Came from our Facebook Live?</b> Facebook sometimes mutes copyrighted songs. Keep this page open and press play for full, uninterrupted audio.
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer>Keep this tab open to keep listening &bull; Press Space to play or pause</footer>
+  </div>
+
+  <audio id="audio" preload="none"></audio>
+
+  <script>
+    (function () {
+      var audio = document.getElementById("audio");
+      var playerCard = document.getElementById("playerCard");
+      var btn = document.getElementById("play");
+      var statusPill = document.getElementById("statusPill");
+      var statusEl = document.getElementById("status");
+      var songEl = document.getElementById("song");
+      var listenersEl = document.getElementById("listeners");
+      var vol = document.getElementById("vol");
+      var volv = document.getElementById("volv");
+      var muteBtn = document.getElementById("mute");
+      var volIcon = document.getElementById("volIcon");
+      var histEl = document.getElementById("hist");
+      var histEmpty = document.getElementById("histempty");
+      var histCount = document.getElementById("histCount");
+      var copyBtn = document.getElementById("copy");
+      var copyText = document.getElementById("copyText");
+
+      var info = { name: "", streamUrl: "", facebookUrl: "" };
+      var playing = false, retryTimer = null, currentSong = "", lastNonZeroVol = 100;
+
+      var ICON_VOL = '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a6.51 6.51 0 0 1 0 13.42v2.06A8.5 8.5 0 0 0 14 3.23z"/>';
+      var ICON_MUTE = '<path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>';
+
+      function setStatus(text, live) {
+        statusEl.textContent = text;
+        statusPill.classList.toggle("live", !!live);
+        playerCard.classList.toggle("is-live", !!live);
+      }
+
+      function refreshButton() {
+        btn.classList.toggle("on", playing);
+        btn.setAttribute("aria-label", playing ? "Pause" : "Play");
+      }
+
+      function start() {
+        if (!info.streamUrl) { setStatus("Stream not configured"); return; }
+        playing = true; refreshButton(); setStatus("Connecting...");
+        audio.src = info.streamUrl;
+        audio.load();
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () { playing = false; refreshButton(); setStatus("Tap play to start"); });
+      }
+
+      function stop() {
+        playing = false; clearTimeout(retryTimer);
+        audio.pause(); audio.removeAttribute("src"); audio.load();
+        refreshButton(); setStatus("Paused");
+      }
+
+      function retry() {
+        if (!playing) return;
+        setStatus("Reconnecting...");
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(function () { if (playing) start(); }, 3000);
+      }
+
+      btn.addEventListener("click", function () { if (playing) stop(); else start(); });
+      audio.addEventListener("playing", function () { setStatus("Live", true); });
+      audio.addEventListener("waiting", function () { if (playing) setStatus("Buffering..."); });
+      audio.addEventListener("error", retry);
+      audio.addEventListener("ended", retry);
+
+      document.addEventListener("keydown", function (e) {
+        if (e.code === "Space" && e.target === document.body) {
+          e.preventDefault();
+          if (playing) stop(); else start();
+        }
+      });
+
+      function applyVolume(v) {
+        var clamped = Math.max(0, Math.min(100, v));
+        if (clamped > 0) lastNonZeroVol = clamped;
+        audio.volume = clamped / 100;
+        vol.value = clamped;
+        volv.textContent = clamped + "%";
+        vol.style.setProperty("--vol-pct", clamped + "%");
+        volIcon.innerHTML = clamped === 0 ? ICON_MUTE : ICON_VOL;
+        muteBtn.setAttribute("aria-label", clamped === 0 ? "Unmute" : "Mute");
+        try { localStorage.setItem("radioVolume", String(clamped)); } catch (e) { /* private mode */ }
+      }
+
+      vol.addEventListener("input", function () { applyVolume(Number(vol.value)); });
+      muteBtn.addEventListener("click", function () {
+        applyVolume(Number(vol.value) > 0 ? 0 : (lastNonZeroVol || 100));
+      });
+
+      try {
+        var saved = localStorage.getItem("radioVolume");
+        if (saved !== null && !isNaN(Number(saved))) { vol.value = saved; }
+      } catch (e) { /* ignore */ }
+      applyVolume(Number(vol.value));
+
+      function setMedia(song) {
+        if (!("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: song || info.name,
+          artist: info.name,
+          artwork: [{ src: "/app/logo.png", sizes: "512x512", type: "image/png" }]
+        });
+      }
+
+      if ("mediaSession" in navigator) {
+        try {
+          navigator.mediaSession.setActionHandler("play", start);
+          navigator.mediaSession.setActionHandler("pause", stop);
+        } catch (e) { /* not supported */ }
+      }
+
+      function renderListeners(online, count) {
+        listenersEl.textContent = "";
+        if (!online || count === null || typeof count === "undefined") return;
+        var dot = document.createElement("span");
+        dot.className = "dot";
+        dot.setAttribute("aria-hidden", "true");
+        listenersEl.appendChild(dot);
+        listenersEl.appendChild(document.createTextNode(count + " listening"));
+      }
+
+      function poll() {
+        fetch("/api/nowplaying", { cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            currentSong = d.online ? (d.song || "") : "";
+            songEl.textContent = d.online ? (d.song || "On air") : "Off air right now";
+            renderListeners(d.online, d.listeners);
+            if (d.online) setMedia(d.song);
+            var station = info.name || document.getElementById("name").textContent;
+            document.title = (playing && currentSong ? currentSong + " - " : "") + station + " - Listen Live";
+          })
+          .catch(function () { /* keep last values */ });
+      }
+
+      function clock(t) {
+        var d = new Date(t * 1000);
+        return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      }
+
+      function ago(t) {
+        var s = Math.max(0, Math.floor(Date.now() / 1000 - t));
+        if (s < 60) return "just now";
+        var m = Math.floor(s / 60);
+        if (m < 60) return m + "m ago";
+        return clock(t);
+      }
+
+      function loadHistory() {
+        fetch("/api/history", { cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var items = (d.items || []).slice(0, 15);
+            histEl.textContent = "";
+            histEmpty.style.display = items.length ? "none" : "block";
+            histCount.textContent = items.length ? items.length + " tracks" : "";
+            items.forEach(function (it, i) {
+              var isNow = i === 0 && it.title === currentSong;
+              var li = document.createElement("li");
+              if (isNow) li.className = "is-now";
+
+              var main = document.createElement("div");
+              main.className = "track-main";
+
+              var idx = document.createElement("span");
+              idx.className = "idx";
+              idx.textContent = String(i + 1);
+
+              var t = document.createElement("span");
+              t.className = "t";
+              t.textContent = it.title;
+
+              var w = document.createElement("span");
+              w.className = isNow ? "when nowtag" : "when";
+              w.textContent = isNow ? "Live" : ago(it.t);
+
+              main.appendChild(idx);
+              main.appendChild(t);
+              li.appendChild(main);
+              li.appendChild(w);
+              histEl.appendChild(li);
+            });
+          })
+          .catch(function () { /* keep last list */ });
+      }
+
+      copyBtn.addEventListener("click", function () {
+        var url = location.origin + "/";
+        var done = function () {
+          copyText.textContent = "Link copied!";
+          setTimeout(function () { copyText.textContent = "Share Link"; }, 2000);
+        };
+        if (navigator.share) {
+          navigator.share({ title: info.name || "Listen Live", url: url }).catch(function () { /* dismissed */ });
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(done, function () { prompt("Copy this link:", url); });
+        } else {
+          prompt("Copy this link:", url);
+        }
+      });
+
+      fetch("/api/info", { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          info = d;
+          if (d.name) document.getElementById("name").textContent = d.name;
+          if (d.facebookUrl) {
+            var fb = document.getElementById("fb");
+            fb.href = d.facebookUrl;
+            fb.style.display = "inline-flex";
+          }
+        })
+        .catch(function () { setStatus("Could not load station settings"); });
+
+      poll();
+      loadHistory();
+      setInterval(poll, 8000);
+      setInterval(loadHistory, 15000);
+    })();
+  </script>
+</body>
+
+</html>

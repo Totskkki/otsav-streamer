@@ -1,0 +1,16 @@
+{
+  "host": "your.server.address",
+  "sourcePort": 8001,
+  "adminPort": 8000,
+  "sourcePassword": "CHANGE_ME_SOURCE",
+  "adminPassword": "CHANGE_ME_ADMIN",
+  "dshowDevices": ["Line in at rear panel (Blue) (Realtek High Definition Audio)"],
+  "bitrate": 128,
+  "nowPlayingFile": "C:\\OtsAV\\nowplaying.txt",
+  "dashboardPort": 3000,
+  "dashboardHost": "127.0.0.1",
+  "dashboardPassword": "",
+  "silenceDb": -50,
+  "silenceSeconds": 10,
+  "station": { "name": "96.9 Radyo Astig", "genre": "Various", "public": 0 }
+}

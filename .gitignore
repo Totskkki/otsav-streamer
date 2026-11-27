@@ -1,0 +1,43 @@
+# Secrets & local config (never commit)
+# Secrets & local config (never commit)
+.env
+.env.*
+!.env.example
+config.json
+*.key
+*.pem
+
+# Build outputs (large binaries)
+build/
+output/
+
+# Python & runtime state
+__pycache__/
+*.pyc
+history.json
+history.json.tmp
+
+# OS / logs
+*.log
+.DS_Store
+Thumbs.db
+.env.*
+!.env.example
+config.json
+*.key
+*.pem
+
+# Build outputs (large binaries)
+build/
+output/
+
+# Python & runtime state
+__pycache__/
+*.pyc
+history.json
+history.json.tmp
+
+# OS / logs
+*.log
+.DS_Store
+Thumbs.db

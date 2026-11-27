@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>%%NAME%% - Facebook Live banner</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #0f1830;
+    }
+
+    #stage {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 1280px;
+      height: 720px;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(900px 500px at 25% 30%, #2c4a9a 0%, #1B2951 60%, #0f1830 100%);
+      font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+      color: #fff;
+      overflow: hidden;
+    }
+
+    .logo {
+      position: absolute;
+      left: 60px;
+      top: 70px;
+      width: 460px;
+      filter: drop-shadow(0 10px 30px rgba(0, 0, 0, .4));
+    }
+
+    .txt {
+      position: absolute;
+      left: 580px;
+      top: 70px;
+      width: 650px;
+    }
+
+    .big {
+      font-size: 74px;
+      font-weight: 900;
+      line-height: 1;
+      color: #FF6B0B;
+      letter-spacing: .01em;
+    }
+
+    .mid {
+      margin-top: 18px;
+      font-size: 38px;
+      font-weight: 700;
+    }
+
+    .url {
+      margin-top: 22px;
+      display: inline-block;
+      padding: 16px 26px;
+      border-radius: 18px;
+      background: #007BFF;
+      font-size: 46px;
+      font-weight: 800;
+      word-break: break-all;
+      line-height: 1.1;
+    }
+
+    .small {
+      margin-top: 20px;
+      font-size: 28px;
+      color: #c8d3f3;
+    }
+
+    .bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 96px;
+      background: rgba(0, 0, 0, .45);
+      display: flex;
+      align-items: center;
+      padding: 0 60px;
+      gap: 22px;
+    }
+
+    .tag {
+      background: #FF6B0B;
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 24px;
+      letter-spacing: .08em;
+      white-space: nowrap;
+    }
+
+    #song {
+      font-size: 34px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="stage">
+    <img class="logo" src="/app/logo.png" alt="">
+    <div class="txt">
+      <div class="big">MUSIC MUTED?</div>
+      <div class="mid">Listen live, uninterrupted, at</div>
+      <div class="url" id="url">...</div>
+      <div class="small">Open the link, press play. No download needed.</div>
+    </div>
+    <div class="bar">
+      <div class="tag">NOW PLAYING</div>
+      <div id="song">%%NAME%%</div>
+    </div>
+  </div>
+  <script>
+    document.getElementById("url").textContent = location.host;
+    function fit() {
+      var s = Math.min(innerWidth / 1280, innerHeight / 720);
+      document.getElementById("stage").style.transform = "translate(-50%,-50%) scale(" + s + ")";
+    }
+    addEventListener("resize", fit); fit();
+    function poll() {
+      fetch("/api/nowplaying", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d.online && d.song) document.getElementById("song").textContent = d.song;
+      }).catch(function () { });
+    }
+    poll(); setInterval(poll, 8000);
+  </script>
+</body>
+
+</html>
