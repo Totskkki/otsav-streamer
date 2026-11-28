@@ -49,6 +49,8 @@ const DEFAULTS = {
   sampleRate: 44100,
   station: { name: "My Station", genre: "Various", public: 0 },
   nowPlayingFile: "",            // text file OtsAV writes the current song to (optional)
+  websiteUrl: "",                // optional public radio website URL (for logo upload)
+  websiteToken: "",              // optional UPLOAD_TOKEN matching the website's .env
 
   dashboardPort: 3000,
   dashboardHost: "127.0.0.1",    // "0.0.0.0" = reachable from other PCs (needs dashboardPassword)
@@ -562,8 +564,9 @@ function parseNowPlayingText(raw: string): string {
   let line = lines[lines.length - 1];
   // Strip OtsAV playlog timestamp: "28-Nov-2026 16:45:10 Artist - Title"
   line = line.replace(/^\d{1,2}-[A-Za-z]{3}-\d{4}\s+\d{2}:\d{2}:\d{2}\s+/, "");
-  // Clean leading "[Unknown] - " when artist tag is missing
+  // Clean leading "[Unknown] - " or "~Filename.mp3 - " when artist tag is missing
   line = line.replace(/^\[Unknown\]\s*-\s*/i, "");
+  line = line.replace(/^~[^-]+\.(mp3|wav|m4a|flac|ogg)\s*-\s*/i, "");
   return line.trim();
 }
 
@@ -688,6 +691,8 @@ function buildNextConfig(b: any): Config {
       genre: str(b.stationGenre, 60, "Genre") || "Various",
     },
     nowPlayingFile: str(b.nowPlayingFile, 260, "Now-playing file"),
+    websiteUrl: str(b.websiteUrl ?? "", 260, "Website URL").replace(/\/+$/, ""),
+    websiteToken: pw(b.websiteToken, CONFIG.websiteToken, "Website upload token"),
     dashboardPort: int(b.dashboardPort, 1024, 65535, "Dashboard port"),
     dashboardHost,
     dashboardPassword,
@@ -755,6 +760,8 @@ function publicConfig() {
     stationName: CONFIG.station.name,
     stationGenre: CONFIG.station.genre,
     nowPlayingFile: CONFIG.nowPlayingFile,
+    websiteUrl: CONFIG.websiteUrl,
+    websiteTokenSet: !!CONFIG.websiteToken,
     dashboardPort: CONFIG.dashboardPort,
     dashboardHost: CONFIG.dashboardHost,
     dashboardPasswordSet: !!CONFIG.dashboardPassword,
@@ -796,197 +803,605 @@ function snapshot() {
 }
 
 const CSS = `
-  :root { --bg:#f6f7f9; --card:#fff; --text:#1a1d21; --muted:#6b7280; --ok:#16a34a; --warn:#d97706; --bad:#dc2626; --line:#e5e7eb; --accent:#2563eb; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#0f1115; --card:#181b21; --text:#e8eaed; --muted:#9aa0a6; --line:#2a2e35; --accent:#60a5fa; }
+  :root {
+    --bg: #070B14;
+    --surface: rgba(17, 25, 45, 0.78);
+    --surface-2: rgba(255, 255, 255, 0.04);
+    --surface-solid: #11192D;
+    --text: #F8FAFC;
+    --muted: #94A3B8;
+    --dim: #64748B;
+    --ok: #22C55E;
+    --ok-bg: rgba(34, 197, 94, 0.14);
+    --warn: #F59E0B;
+    --warn-bg: rgba(245, 158, 11, 0.14);
+    --bad: #EF4444;
+    --bad-bg: rgba(239, 68, 68, 0.16);
+    --line: rgba(255, 255, 255, 0.09);
+    --line-strong: rgba(255, 255, 255, 0.17);
+    --accent: #FF6B0B;
+    --accent-light: #FF8A3D;
+    --accent-glow: rgba(255, 107, 11, 0.35);
+    --blue: #3B82F6;
+    --radius-xl: 22px;
+    --radius-lg: 16px;
+    --radius-md: 12px;
   }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:760px; margin:0 auto; padding:20px 16px 40px; }
-  nav { display:flex; align-items:center; gap:16px; margin-bottom:16px; border-bottom:1px solid var(--line); padding-bottom:10px; }
-  nav img { height:34px; width:auto; margin-right:4px; }
-  nav a { color:var(--muted); text-decoration:none; font-weight:600; align-self:center; }
-  nav a.on { color:var(--accent); }
-  h1 { font-size:20px; margin:0 0 14px; }
-  h2 { font-size:15px; margin:22px 0 8px; }
-  .badge { display:inline-block; padding:4px 12px; border-radius:999px; color:#fff; font-weight:600; font-size:14px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:16px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
-  .label { color:var(--muted); font-size:12px; margin-bottom:6px; word-break:break-word; }
-  .val { font-size:22px; font-weight:600; word-break:break-word; }
-  .line { font-size:13px; color:var(--muted); margin-top:6px; }
-  .line b { color:var(--text); font-weight:600; }
-  .wide { grid-column:1/-1; }
-  .alert { margin-top:16px; padding:12px 14px; border-radius:12px; color:#fff; display:none; font-weight:600; }
-  .alert a { color:#fff; }
-  pre { margin:0; font-size:12px; max-height:240px; overflow:auto; white-space:pre-wrap; word-break:break-word; }
-  form .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  @media (max-width:560px) { form .row { grid-template-columns:1fr; } }
-  label.f { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(820px 460px at 12% -8%, rgba(37, 99, 235, 0.22), transparent 65%),
+      radial-gradient(640px 420px at 90% 4%, rgba(255, 107, 11, 0.14), transparent 62%),
+      radial-gradient(900px 600px at 50% 100%, rgba(15, 23, 42, 0.9), var(--bg));
+    background-attachment: fixed;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(7, 11, 20, 0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--line);
+    padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+  }
+  .topbar-in {
+    max-width: 920px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .app-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    text-decoration: none;
+    color: var(--text);
+    min-width: 0;
+  }
+  .app-logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: #fff;
+    padding: 3px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+  }
+  .app-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .app-title { font-weight: 800; font-size: 15px; letter-spacing: -0.015em; white-space: nowrap; }
+  .app-sub { font-size: 11px; color: var(--muted); display: block; line-height: 1.1; }
+  .tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--line);
+  }
+  .tabs a {
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 13px;
+    padding: 7px 15px;
+    border-radius: 999px;
+    transition: background 0.18s, color 0.18s;
+  }
+  .tabs a:hover { color: var(--text); }
+  .tabs a.on {
+    background: linear-gradient(135deg, var(--accent-light), var(--accent));
+    color: #fff;
+    box-shadow: 0 4px 14px var(--accent-glow);
+  }
+  main {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 20px 16px max(40px, env(safe-area-inset-bottom));
+  }
+  h1 { font-size: clamp(20px, 3vw, 26px); font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+  h2 {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 14px;
+  }
+  .card {
+    background: var(--surface);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    padding: 18px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 22px;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: "";
+    position: absolute;
+    inset: -90px -40px auto auto;
+    width: 280px;
+    height: 220px;
+    background: radial-gradient(circle, rgba(255, 107, 11, 0.2), transparent 70%);
+    pointer-events: none;
+  }
+  .hero-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    position: relative;
+    z-index: 1;
+  }
+  .station-meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #fff;
+    background: var(--dim);
+    white-space: nowrap;
+  }
+  .eq { display: inline-flex; align-items: flex-end; gap: 2.5px; height: 12px; }
+  .eq span { width: 2.5px; height: 4px; border-radius: 2px; background: currentColor; }
+  .badge.is-live .eq span { animation: eq 0.9s ease-in-out infinite; }
+  .badge.is-live .eq span:nth-child(2) { animation-delay: 0.18s; }
+  .badge.is-live .eq span:nth-child(3) { animation-delay: 0.34s; }
+  .badge.is-live .eq span:nth-child(4) { animation-delay: 0.1s; }
+  @keyframes eq { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+  .hero-now {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.7fr);
+    gap: 12px;
+    position: relative;
+    z-index: 1;
+  }
+  .subbox {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+  }
+  .label {
+    color: var(--dim);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+    word-break: break-word;
+  }
+  .val { font-size: 19px; font-weight: 700; word-break: break-word; color: var(--text); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin-top: 16px;
+  }
+  .wide { grid-column: 1 / -1; }
+  .srv-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .srv-state {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 4px 10px;
+    border-radius: 999px;
+    text-transform: uppercase;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .stat {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+  }
+  .stat-k { font-size: 11px; color: var(--muted); }
+  .stat-v { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .line { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .line b { color: var(--text); font-weight: 600; }
+  .alert {
+    margin-top: 14px;
+    padding: 13px 16px;
+    border-radius: var(--radius-lg);
+    color: #fff;
+    display: none;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .alert a { color: #fff; text-decoration: underline; }
+  pre {
+    margin: 0;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: rgba(5, 8, 16, 0.7);
+    border: 1px solid var(--line);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #CBD5E1;
+    max-height: 260px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  /* Settings form */
+  .sections { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+  form .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  label.f { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin: 10px 0 6px; }
   input[type=text], input[type=password], input[type=number], select {
-    width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:8px;
-    background:var(--card); color:var(--text); font-size:14px; }
-  .chk { display:block; padding:6px 0; font-size:14px; }
-  button { padding:10px 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-weight:600; font-size:14px; cursor:pointer; }
-  button.sec { background:transparent; color:var(--accent); border:1px solid var(--line); }
-  .msg { margin-top:14px; padding:10px 12px; border-radius:8px; display:none; font-size:14px; }
-  .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: rgba(7, 11, 20, 0.65);
+    color: var(--text);
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.18s, box-shadow 0.18s;
+  }
+  input:focus, select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(255, 107, 11, 0.18);
+  }
+  .chk {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin: 6px 0;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .chk input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+  button {
+    padding: 11px 18px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: linear-gradient(135deg, var(--accent-light), var(--accent));
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+    box-shadow: 0 8px 20px var(--accent-glow);
+    transition: transform 0.14s, filter 0.18s;
+    min-height: 44px;
+  }
+  button:hover { filter: brightness(1.06); transform: translateY(-1px); }
+  button:active { transform: scale(0.98); }
+  button.sec {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    border: 1px solid var(--line-strong);
+    box-shadow: none;
+  }
+  button.sec:hover { background: rgba(255, 255, 255, 0.11); }
+  .logo-upload-box {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding: 14px;
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    border: 1px dashed var(--line-strong);
+  }
+  .logo-preview {
+    width: 68px;
+    height: 68px;
+    border-radius: 16px;
+    background: #fff;
+    padding: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex: none;
+  }
+  .logo-preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .logo-controls { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 10px; }
+  input[type=file] { font-size: 13px; color: var(--muted); max-width: 100%; }
+  .save-bar {
+    position: sticky;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 18px;
+    border-radius: var(--radius-lg);
+    background: rgba(15, 23, 42, 0.92);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  .msg { margin-top: 12px; padding: 12px 14px; border-radius: var(--radius-md); display: none; font-size: 14px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12.5px; margin-top: 6px; line-height: 1.45; }
+  code { background: rgba(255, 255, 255, 0.08); padding: 2px 6px; border-radius: 6px; font-size: 12px; }
+  @media (max-width: 640px) {
+    .hero-now, form .row { grid-template-columns: 1fr; }
+    .topbar-in { flex-wrap: nowrap; }
+    .app-sub { display: none; }
+    .save-bar { flex-direction: column; align-items: stretch; }
+    .save-bar button { width: 100%; }
+  }
 `;
 
 function page(title: string, active: "status" | "settings", body: string, script: string) {
   return `<!doctype html>
-<html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title><link rel="icon" type="image/png" href="/logo.png"><style>${CSS}</style></head><body><main>
-<nav><img src="/logo.png" alt=""><a href="/" class="${active === "status" ? "on" : ""}">Status</a><a href="/settings" class="${active === "settings" ? "on" : ""}">Settings</a></nav>
-${body}
-<script>${script}</script></main></body></html>`;
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070B14">
+<title>${title} - OtsAV Streamer</title><link rel="icon" type="image/png" href="/logo.png"><style>${CSS}</style></head><body>
+<header class="topbar"><div class="topbar-in">
+  <a class="app-brand" href="/">
+    <span class="app-logo"><img src="/logo.png" alt=""></span>
+    <span><span class="app-title">OtsAV Streamer</span><span class="app-sub">Broadcast Console</span></span>
+  </a>
+  <nav class="tabs" aria-label="Navigation">
+    <a href="/" class="${active === "status" ? "on" : ""}">Status</a>
+    <a href="/settings" class="${active === "settings" ? "on" : ""}">Settings</a>
+  </nav>
+</div></header>
+<main>${body}<script>${script}</script></main></body></html>`;
 }
 
 const STATUS_BODY = `
-<h1 id="station">Stream status</h1>
-<span class="badge" id="state">...</span>
+<section class="card hero">
+  <div class="hero-top">
+    <div>
+      <h1 id="station">Stream status</h1>
+      <div class="station-meta" id="meta">Checking stream...</div>
+    </div>
+    <span class="badge" id="state"><span class="eq" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span id="stateText">...</span></span>
+  </div>
+  <div class="hero-now">
+    <div class="subbox">
+      <div class="label">Now playing</div>
+      <div class="val" id="song">-</div>
+    </div>
+    <div class="subbox">
+      <div class="label">Audio capture</div>
+      <div class="val" id="audio">-</div>
+      <div class="line" id="audioerr"></div>
+    </div>
+  </div>
+</section>
 <div class="alert" id="cfg" style="background:var(--warn)">The streamer is not set up yet. <a href="/settings">Open Settings</a> to enter your server and audio source.</div>
 <div class="alert" id="alert" style="background:var(--bad)"></div>
 <div class="alert" id="audioalert" style="background:var(--bad)"></div>
 <div class="grid" id="targets"></div>
 <div class="grid">
-  <div class="card"><div class="label">Now playing</div><div class="val" id="song" style="font-size:18px">-</div></div>
-  <div class="card"><div class="label">Audio capture</div><div class="val" id="audio" style="font-size:18px">-</div><div class="line" id="audioerr"></div></div>
-  <div class="card wide"><div class="label">Log</div><pre id="logs"></pre></div>
+  <div class="card wide"><div class="label">Live broadcast log</div><pre id="logs"></pre></div>
 </div>`;
 
 const STATUS_SCRIPT = `
 function fmt(s){var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h+"h "+m+"m "+x+"s";}
 function set(id,v){document.getElementById(id).textContent=v;}
-function line(parent,label,value){
-  var d=document.createElement("div"); d.className="line";
-  d.appendChild(document.createTextNode(label+": "));
-  var b=document.createElement("b"); b.textContent=value; d.appendChild(b); parent.appendChild(d);
+function stat(parent,k,v){
+  var d=document.createElement("div"); d.className="stat";
+  var lk=document.createElement("div"); lk.className="stat-k"; lk.textContent=k;
+  var lv=document.createElement("div"); lv.className="stat-v"; lv.textContent=v;
+  d.appendChild(lk); d.appendChild(lv); parent.appendChild(d);
 }
 function card(t){
   var c=document.createElement("div"); c.className="card";
-  var l=document.createElement("div"); l.className="label"; l.textContent=t.label+(t.host?" - "+t.host:""); c.appendChild(l);
-  var v=document.createElement("div"); v.className="val";
-  v.textContent=t.enabled?t.state.toUpperCase():"OFF";
-  v.style.color=t.state==="live"?"var(--ok)":(t.enabled?"var(--warn)":"var(--muted)");
-  c.appendChild(v);
+  var h=document.createElement("div"); h.className="srv-head";
+  var l=document.createElement("div"); l.className="label"; l.style.margin="0";
+  l.textContent=t.label+(t.host?" - "+t.host:"");
+  var st=document.createElement("span"); st.className="srv-state";
+  st.textContent=t.enabled?t.state.toUpperCase():"OFF";
+  if(t.state==="live"){st.style.background="var(--ok-bg)";st.style.color="var(--ok)";}
+  else if(t.enabled){st.style.background="var(--warn-bg)";st.style.color="var(--warn)";}
+  else {st.style.background="rgba(255,255,255,0.06)";st.style.color="var(--muted)";}
+  h.appendChild(l); h.appendChild(st); c.appendChild(h);
   if(!t.enabled){
     var n=document.createElement("div"); n.className="line";
     n.textContent=t.id==="backup"?"Not set up. Add a backup server in Settings.":"Not configured.";
     c.appendChild(n); return c;
   }
-  line(c,"Listeners",t.listeners===null?"?":t.listeners+(t.peak!==null?" (peak "+t.peak+")":""));
-  line(c,"Connected",t.uptimeSec?fmt(t.uptimeSec):"-");
-  line(c,"Data sent",t.kbSent>1024?(t.kbSent/1024).toFixed(1)+" MB":t.kbSent+" KB");
-  line(c,"Reconnects",t.reconnects);
-  if(t.lastError)line(c,"Last error",t.lastError);
+  var sg=document.createElement("div"); sg.className="stats-grid";
+  stat(sg,"Listeners",t.listeners===null?"?":t.listeners+(t.peak!==null?" (peak "+t.peak+")":""));
+  stat(sg,"Uptime",t.uptimeSec?fmt(t.uptimeSec):"-");
+  stat(sg,"Data sent",t.kbSent>1024?(t.kbSent/1024).toFixed(1)+" MB":t.kbSent+" KB");
+  stat(sg,"Reconnects",String(t.reconnects));
+  c.appendChild(sg);
+  if(t.lastError){
+    var e=document.createElement("div"); e.className="line"; e.style.color="#FCA5A5";
+    e.textContent="Last error: "+t.lastError; c.appendChild(e);
+  }
   return c;
 }
 async function tick(){
   try{
     var r=await fetch("/api/status"); var d=await r.json();
     set("station",d.station);
+    set("meta",d.bitrate+" kbps MP3 Shoutcast Broadcast");
     var act=d.targets.filter(function(t){return t.enabled;});
     var live=act.filter(function(t){return t.state==="live";});
     var b=document.getElementById("state");
-    if(!d.configured){b.textContent="NOT CONFIGURED";b.style.background="var(--warn)";}
-    else if(live.length&&live.length===act.length){b.textContent=act.length>1?"LIVE - "+live.length+" OF "+act.length+" SERVERS":"LIVE";b.style.background="var(--ok)";}
-    else if(live.length){b.textContent="LIVE - "+live.length+" OF "+act.length+" SERVERS";b.style.background="var(--warn)";}
-    else {b.textContent="NOT LIVE";b.style.background="var(--bad)";}
+    var bt=document.getElementById("stateText");
+    var isLive=live.length>0;
+    b.classList.toggle("is-live",isLive);
+    if(!d.configured){bt.textContent="NOT CONFIGURED";b.style.background="var(--warn)";}
+    else if(live.length&&live.length===act.length){bt.textContent=act.length>1?"ON AIR ("+live.length+"/"+act.length+")":"ON AIR";b.style.background="var(--ok)";}
+    else if(live.length){bt.textContent="ON AIR ("+live.length+"/"+act.length+")";b.style.background="var(--warn)";}
+    else {bt.textContent="OFF AIR";b.style.background="var(--bad)";}
     var box=document.getElementById("targets"); box.textContent="";
     d.targets.forEach(function(t){box.appendChild(card(t));});
-    set("song",d.song||"-");
-    set("audio",d.audioRunning?"Running":"Not running");
+    set("song",d.song||"On air");
+    var ae=document.getElementById("audio");
+    ae.textContent=d.audioRunning?"Active":"Stopped";
+    ae.style.color=d.audioRunning?"var(--ok)":"var(--muted)";
     set("audioerr",d.lastError||"");
     document.getElementById("cfg").style.display=d.configured?"none":"block";
     var a=document.getElementById("alert");
-    if(d.silent){a.style.display="block";a.textContent="SILENCE: no audio from the source for "+d.silentForSec+"s";}
+    if(d.silent){a.style.display="block";a.textContent="SILENCE ALERT: No audio from source for "+d.silentForSec+"s";}
     else a.style.display="none";
     var lr=await fetch("/api/logs"); var ld=await lr.json();
     var pre=document.getElementById("logs");
     var stick=pre.scrollTop+pre.clientHeight>=pre.scrollHeight-20;
     pre.textContent=ld.lines.slice(-60).join("\\n");
     if(stick)pre.scrollTop=pre.scrollHeight;
-  }catch(e){var b2=document.getElementById("state");b2.textContent="STREAMER OFFLINE";b2.style.background="var(--bad)";}
+  }catch(e){
+    var b2=document.getElementById("state");
+    b2.classList.remove("is-live");
+    set("stateText","OFFLINE");
+    b2.style.background="var(--bad)";
+  }
 }
 tick(); setInterval(tick,3000);
 `;
 
 const SETTINGS_BODY = `
-<h1>Settings</h1>
-<form id="f" onsubmit="return false">
-  <h2>Main Shoutcast server</h2>
-  <div class="row">
-    <div><label class="f">Host / IP address</label><input type="text" id="host" autocomplete="off" placeholder="stream.example.com"></div>
-    <div><label class="f">Station name</label><input type="text" id="stationName"></div>
-  </div>
-  <div class="row">
-    <div><label class="f">Source port (portbase + 1)</label><input type="number" id="sourcePort"></div>
-    <div><label class="f">Admin / listener port (portbase)</label><input type="number" id="adminPort"></div>
-  </div>
-  <div class="row">
-    <div><label class="f">Source password</label><input type="password" id="sourcePassword" autocomplete="new-password"></div>
-    <div><label class="f">Admin password (song titles)</label><input type="password" id="adminPassword" autocomplete="new-password"></div>
-  </div>
-  <div class="row">
-    <div><label class="f">Genre</label><input type="text" id="stationGenre"></div>
-    <div><label class="f">Bitrate</label>
-      <select id="bitrate"><option>64</option><option>96</option><option>128</option><option>160</option><option>192</option></select></div>
-  </div>
+<h1 style="margin-bottom:4px">Station Settings</h1>
+<div class="hint" style="margin-top:0">Configure your Shoutcast server, audio capture, song titles, and public website logo.</div>
+<form id="f" class="sections" onsubmit="return false">
+  <section class="card">
+    <h2>Main Shoutcast server</h2>
+    <div class="row">
+      <div><label class="f">Host / IP address</label><input type="text" id="host" autocomplete="off" placeholder="stream.example.com"></div>
+      <div><label class="f">Station name</label><input type="text" id="stationName"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Source port (portbase + 1)</label><input type="number" id="sourcePort"></div>
+      <div><label class="f">Admin / listener port (portbase)</label><input type="number" id="adminPort"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Source password</label><input type="password" id="sourcePassword" autocomplete="new-password"></div>
+      <div><label class="f">Admin password (song titles)</label><input type="password" id="adminPassword" autocomplete="new-password"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Genre</label><input type="text" id="stationGenre"></div>
+      <div><label class="f">Bitrate</label>
+        <select id="bitrate"><option>64</option><option>96</option><option>128</option><option>160</option><option>192</option></select></div>
+    </div>
+  </section>
 
-  <h2>Backup server (optional)</h2>
-  <label class="chk"><input type="checkbox" id="bkEnabled"> Also send the stream to a second Shoutcast server</label>
-  <div class="hint">Both servers get the same audio at the same time, so listeners can switch to the backup address if the main server has a problem. This doubles the upload bandwidth the streaming PC uses.</div>
-  <div class="row">
-    <div><label class="f">Backup host / IP address</label><input type="text" id="bkHost" autocomplete="off"></div>
-    <div><label class="f">Backup source port</label><input type="number" id="bkSourcePort"></div>
-  </div>
-  <div class="row">
-    <div><label class="f">Backup source password</label><input type="password" id="bkSourcePassword" autocomplete="new-password"></div>
-    <div><label class="f">Backup admin password</label><input type="password" id="bkAdminPassword" autocomplete="new-password"></div>
-  </div>
-  <div class="row">
-    <div><label class="f">Backup admin / listener port</label><input type="number" id="bkAdminPort"></div>
-    <div></div>
-  </div>
+  <section class="card">
+    <h2>Public Website Logo (optional)</h2>
+    <div class="hint" style="margin-top:0">Upload a custom logo directly to your public radio website without touching the VPS. Set <code>UPLOAD_TOKEN</code> in your VPS <code>.env</code> first.</div>
+    <div class="row">
+      <div><label class="f">Website URL</label><input type="text" id="websiteUrl" autocomplete="off" placeholder="https://radyoastigdigos.duckdns.org"></div>
+      <div><label class="f">Upload token</label><input type="password" id="websiteToken" autocomplete="new-password" placeholder="Matches UPLOAD_TOKEN in .env"></div>
+    </div>
+    <div class="logo-upload-box">
+      <div class="logo-preview"><img id="logoPrev" src="/logo.png" alt="Logo preview"></div>
+      <div class="logo-controls">
+        <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp">
+        <div><button type="button" class="sec" id="uploadLogo">Upload Logo to Website</button></div>
+      </div>
+    </div>
+    <div class="msg" id="logoMsg"></div>
+  </section>
 
-  <h2>Audio sources</h2>
-  <div class="card" id="devs">Loading devices...</div>
-  <div class="hint">Tick one source, or several to mix them (for example the mixer's Line in). Not listed? Check that FFmpeg is installed and the device is enabled in Windows Sound settings.</div>
-  <p><button type="button" class="sec" id="refresh">Refresh devices</button></p>
+  <section class="card">
+    <h2>Audio sources</h2>
+    <div id="devs">Loading devices...</div>
+    <div class="hint">Tick one source, or several to mix them (for example the mixer's Line in).</div>
+    <div style="margin-top:12px"><button type="button" class="sec" id="refresh">Refresh audio devices</button></div>
+  </section>
 
-  <h2>Song titles (optional)</h2>
-  <label class="f">OtsAV Logs folder or now-playing text file</label>
-  <input type="text" id="nowPlayingFile" placeholder="C:\\OtsLabs\\Logs">
-  <div class="hint">Point to <code>C:\OtsLabs\Logs</code> (auto-reads today's <code>*-playlog.txt</code>) or any single <code>.txt</code> file.</div>
+  <section class="card">
+    <h2>Song titles (optional)</h2>
+    <label class="f">OtsAV Logs folder or now-playing text file</label>
+    <input type="text" id="nowPlayingFile" placeholder="C:\\OtsLabs\\Logs">
+    <div class="hint">Point to <code>C:\OtsLabs\Logs</code> (auto-reads today's <code>*-playlog.txt</code>) or any single <code>.txt</code> file.</div>
+  </section>
 
-  <h2>Silence alert</h2>
-  <div class="row">
-    <div><label class="f">Level (dB)</label><input type="number" id="silenceDb"></div>
-    <div><label class="f">For how many seconds</label><input type="number" id="silenceSeconds"></div>
+  <section class="card">
+    <h2>Backup server (optional)</h2>
+    <label class="chk"><input type="checkbox" id="bkEnabled"> <span>Also send the stream to a second Shoutcast server</span></label>
+    <div class="hint">Both servers receive the same audio simultaneously (doubles upload bandwidth).</div>
+    <div class="row">
+      <div><label class="f">Backup host / IP address</label><input type="text" id="bkHost" autocomplete="off"></div>
+      <div><label class="f">Backup source port</label><input type="number" id="bkSourcePort"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Backup source password</label><input type="password" id="bkSourcePassword" autocomplete="new-password"></div>
+      <div><label class="f">Backup admin password</label><input type="password" id="bkAdminPassword" autocomplete="new-password"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Backup admin / listener port</label><input type="number" id="bkAdminPort"></div>
+      <div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Silence alert &amp; Dashboard access</h2>
+    <div class="row">
+      <div><label class="f">Silence level (dB)</label><input type="number" id="silenceDb"></div>
+      <div><label class="f">Trigger after (seconds)</label><input type="number" id="silenceSeconds"></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Dashboard port</label><input type="number" id="dashboardPort"></div>
+      <div><label class="f">Who can open dashboard</label>
+        <select id="dashboardHost"><option value="127.0.0.1">This PC only</option><option value="0.0.0.0">Other computers / phones on Wi-Fi (needs password)</option></select></div>
+    </div>
+    <div class="row">
+      <div><label class="f">Dashboard password (login name: admin)</label><input type="password" id="dashboardPassword" autocomplete="new-password"></div>
+      <div><label class="f">&nbsp;</label><label class="chk"><input type="checkbox" id="clearDash"> <span>Remove dashboard password</span></label></div>
+    </div>
+  </section>
+
+  <div class="save-bar">
+    <div class="hint" id="where" style="margin:0"></div>
+    <button type="button" id="save">Save settings</button>
   </div>
-
-  <h2>Dashboard</h2>
-  <div class="row">
-    <div><label class="f">Port</label><input type="number" id="dashboardPort"></div>
-    <div><label class="f">Who can open it</label>
-      <select id="dashboardHost"><option value="127.0.0.1">This PC only</option><option value="0.0.0.0">Other computers too (needs a password)</option></select></div>
-  </div>
-  <div class="row">
-    <div><label class="f">Dashboard password (login name: admin)</label><input type="password" id="dashboardPassword" autocomplete="new-password"></div>
-    <div><label class="f">&nbsp;</label><label class="chk"><input type="checkbox" id="clearDash"> Remove the dashboard password</label></div>
-  </div>
-
-  <p style="margin-top:20px"><button type="button" id="save">Save settings</button></p>
   <div class="msg" id="msg"></div>
-  <div class="hint" id="where"></div>
 </form>`;
 
 const SETTINGS_SCRIPT = `
-var cfg=null, devs=[];
+var cfg=null, devs=[], pendingLogoB64="";
 function $(id){return document.getElementById(id);}
-function msg(t,bad){var m=$("msg");m.style.display="block";m.style.background=bad?"var(--bad)":"var(--ok)";m.style.color="#fff";m.textContent=t;}
+function showMsg(id,t,bad){var m=$(id);m.style.display="block";m.style.background=bad?"var(--bad)":"var(--ok)";m.style.color="#fff";m.textContent=t;}
+function msg(t,bad){showMsg("msg",t,bad);}
 function selectedDevs(){return Array.prototype.map.call(document.querySelectorAll("#devs input:checked"),function(i){return i.value;});}
 function renderDevices(selected){
   var box=$("devs"); box.textContent="";
@@ -996,7 +1411,7 @@ function renderDevices(selected){
   all.forEach(function(name){
     var lab=document.createElement("label"); lab.className="chk";
     var cb=document.createElement("input"); cb.type="checkbox"; cb.value=name; cb.checked=selected.indexOf(name)>=0;
-    var sp=document.createElement("span"); sp.textContent=" "+name+(devs.indexOf(name)<0?" (not found right now)":"");
+    var sp=document.createElement("span"); sp.textContent=name+(devs.indexOf(name)<0?" (not found right now)":"");
     lab.appendChild(cb); lab.appendChild(sp); box.appendChild(lab);
   });
 }
@@ -1017,6 +1432,7 @@ async function load(){
   $("bkEnabled").checked=cfg.backup.enabled; $("bkHost").value=cfg.backup.host;
   $("bkSourcePort").value=cfg.backup.sourcePort; $("bkAdminPort").value=cfg.backup.adminPort;
   $("nowPlayingFile").value=cfg.nowPlayingFile;
+  $("websiteUrl").value=cfg.websiteUrl||"";
   $("silenceDb").value=cfg.silenceDb; $("silenceSeconds").value=cfg.silenceSeconds;
   $("dashboardPort").value=cfg.dashboardPort; $("dashboardHost").value=cfg.dashboardHost;
   var ph="(unchanged)";
@@ -1025,9 +1441,39 @@ async function load(){
   if(cfg.backup.sourcePasswordSet)$("bkSourcePassword").placeholder=ph;
   if(cfg.backup.adminPasswordSet)$("bkAdminPassword").placeholder=ph;
   if(cfg.dashboardPasswordSet)$("dashboardPassword").placeholder=ph;
-  $("where").textContent="Saved in: "+cfg.configPath;
+  if(cfg.websiteTokenSet)$("websiteToken").placeholder=ph;
+  $("where").textContent="Config: "+cfg.configPath;
   await loadDevices();
 }
+$("logoFile").addEventListener("change",function(){
+  var f=$("logoFile").files&&$("logoFile").files[0];
+  pendingLogoB64="";
+  if(!f)return;
+  if(f.size>2*1024*1024){showMsg("logoMsg","Image is larger than 2 MB.",true);return;}
+  var fr=new FileReader();
+  fr.onload=function(){
+    var res=String(fr.result||"");
+    $("logoPrev").src=res;
+    pendingLogoB64=res.indexOf(",")>=0?res.split(",")[1]:"";
+  };
+  fr.readAsDataURL(f);
+});
+$("uploadLogo").onclick=async function(){
+  if(!pendingLogoB64){showMsg("logoMsg","Choose a PNG, JPG, or WebP image first.",true);return;}
+  var url=$("websiteUrl").value.trim();
+  if(!url){showMsg("logoMsg","Enter your Website URL first (e.g. https://radyoastigdigos.duckdns.org).",true);return;}
+  showMsg("logoMsg","Uploading logo...",false);
+  try{
+    var r=await fetch("/api/upload-logo",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","X-Requested-With":"otsav"},
+      body:JSON.stringify({websiteUrl:url,websiteToken:$("websiteToken").value,imageBase64:pendingLogoB64})
+    });
+    var d=await r.json();
+    if(d.ok)showMsg("logoMsg","Logo updated on website! Refresh your website to see it.",false);
+    else showMsg("logoMsg",d.error||"Logo upload failed.",true);
+  }catch(e){showMsg("logoMsg","Could not reach the streamer.",true);}
+};
 async function save(){
   var body={
     host:$("host").value, sourcePort:Number($("sourcePort").value), adminPort:Number($("adminPort").value),
@@ -1040,6 +1486,7 @@ async function save(){
     dshowDevices:selectedDevs(), bitrate:Number($("bitrate").value),
     stationName:$("stationName").value, stationGenre:$("stationGenre").value,
     nowPlayingFile:$("nowPlayingFile").value,
+    websiteUrl:$("websiteUrl").value, websiteToken:$("websiteToken").value,
     dashboardPort:Number($("dashboardPort").value), dashboardHost:$("dashboardHost").value,
     dashboardPassword:$("dashboardPassword").value, clearDashboardPassword:$("clearDash").checked,
     silenceDb:Number($("silenceDb").value), silenceSeconds:Number($("silenceSeconds").value)
@@ -1049,7 +1496,7 @@ async function save(){
     var d=await r.json();
     if(d.ok){
       msg(d.message,false);
-      ["sourcePassword","adminPassword","bkSourcePassword","bkAdminPassword","dashboardPassword"].forEach(function(i){$(i).value="";});
+      ["sourcePassword","adminPassword","bkSourcePassword","bkAdminPassword","dashboardPassword","websiteToken"].forEach(function(i){$(i).value="";});
       $("clearDash").checked=false;
       if(d.dashboardMoved){setTimeout(function(){location.href=d.dashboardUrl+"settings";},1500);}
       else setTimeout(load,600);
@@ -1117,7 +1564,7 @@ function sendHtml(res: http.ServerResponse, html: string) {
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy":
-      "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+      "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
     ...SEC_HEADERS,
   });
   res.end(html);
@@ -1195,6 +1642,51 @@ const dashboard = http.createServer(async (req, res) => {
         dashboardMoved,
         dashboardUrl: `http://127.0.0.1:${next.dashboardPort}/`,
       });
+    }
+
+    if (req.method === "POST" && url === "/api/upload-logo") {
+      const ct = String(req.headers["content-type"] ?? "");
+      if (req.headers["x-requested-with"] !== "otsav" || !ct.startsWith("application/json")) {
+        return sendJson(res, 403, { ok: false, error: "Forbidden" });
+      }
+      let payload: any;
+      try {
+        payload = JSON.parse(await readBody(req, 3 * 1024 * 1024));
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: (e as Error).message });
+      }
+      const baseUrl = String(payload.websiteUrl || CONFIG.websiteUrl || "").trim().replace(/\/+$/, "");
+      const token = String(payload.websiteToken || CONFIG.websiteToken || "").trim();
+      const b64 = String(payload.imageBase64 || "");
+      if (!/^https?:\/\/[^/\s]+/i.test(baseUrl)) {
+        return sendJson(res, 400, { ok: false, error: "Website URL must start with http:// or https://" });
+      }
+      if (!token) {
+        return sendJson(res, 400, { ok: false, error: "Upload token is required (matches UPLOAD_TOKEN in VPS .env)" });
+      }
+      const imgBuf = Buffer.from(b64, "base64");
+      if (!imgBuf.length || imgBuf.length > 2 * 1024 * 1024) {
+        return sendJson(res, 400, { ok: false, error: "Image must be between 1 byte and 2 MB" });
+      }
+      try {
+        const resp = await fetch(baseUrl + "/api/logo", {
+          method: "POST",
+          headers: { "X-Upload-Token": token, "Content-Type": "application/octet-stream" },
+          body: imgBuf,
+          signal: AbortSignal.timeout(15000),
+        });
+        const data: any = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+          return sendJson(res, resp.status || 502, {
+            ok: false,
+            error: data.error || `Website returned HTTP ${resp.status}`,
+          });
+        }
+        log("Uploaded new website logo to", baseUrl);
+        return sendJson(res, 200, { ok: true });
+      } catch (e) {
+        return sendJson(res, 502, { ok: false, error: "Upload failed: " + (e as Error).message });
+      }
     }
 
     res.writeHead(405);

@@ -12,6 +12,8 @@ Serves the files in ./site and small API endpoints:
 
 Settings come from .env (next to server.py) or environment variables.
 """
+import hmac
+import hmac
 import html
 import json
 import mimetypes
@@ -54,13 +56,30 @@ STREAM_URL = os.environ.get("STREAM_URL", "")          # empty = <this site>/;
 STATION = os.environ.get("STATION_NAME", "Radio")
 FACEBOOK = os.environ.get("FACEBOOK_URL", "")
 LOGO_FILE = os.environ.get("LOGO_FILE", "").strip()    # optional per-station logo path
+UPLOAD_TOKEN = os.environ.get("UPLOAD_TOKEN", "").strip()
 POLL_SECONDS = float(os.environ.get("POLL_SECONDS", "5"))
 HISTORY_MAX = int(os.environ.get("HISTORY_MAX", "30"))
 STATE_DIR = os.environ.get("STATE_DIRECTORY") or HERE
 HISTORY_FILE = os.path.join(STATE_DIR, "history.json")
+MAX_LOGO_BYTES = 2 * 1024 * 1024
+LOGO_EXTS = (".png", ".jpg", ".webp")
+
+
+def _detect_image_ext(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
 
 
 def _resolve_logo():
+    for ext in LOGO_EXTS:
+        uploaded = os.path.join(STATE_DIR, "custom-logo" + ext)
+        if os.path.isfile(uploaded):
+            return uploaded
     if not LOGO_FILE:
         return None
     candidate = LOGO_FILE if os.path.isabs(LOGO_FILE) else os.path.join(ROOT, LOGO_FILE)
@@ -152,8 +171,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _json(self, obj):
-        self._send(200, json.dumps(obj), "application/json", {"Cache-Control": "no-store"})
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj), "application/json", {"Cache-Control": "no-store"})
 
     def _origin(self):
         host = self.headers.get("Host", "")
@@ -203,7 +222,42 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             return self._send(404, "Not found", "text/plain")
         ctype = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
-        self._send(200, data, ctype, {"Cache-Control": "public, max-age=3600"})
+        self._send(200, data, ctype, {"Cache-Control": "no-cache"})
+
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path != "/api/logo":
+            return self._send(404, json.dumps({"ok": False, "error": "Not found"}), "application/json")
+        if not UPLOAD_TOKEN:
+            return self._send(403, json.dumps({"ok": False, "error": "Logo upload is disabled (set UPLOAD_TOKEN in .env)"}), "application/json")
+        auth = self.headers.get("Authorization", "")
+        token = auth[7:].strip() if auth.startswith("Bearer ") else self.headers.get("X-Upload-Token", "").strip()
+        if not token or not hmac.compare_digest(token, UPLOAD_TOKEN):
+            return self._send(401, json.dumps({"ok": False, "error": "Invalid upload token"}), "application/json")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > MAX_LOGO_BYTES:
+            return self._send(400, json.dumps({"ok": False, "error": "Image must be between 1 byte and 2 MB"}), "application/json")
+        data = self.rfile.read(length)
+        ext = _detect_image_ext(data)
+        if not ext:
+            return self._send(400, json.dumps({"ok": False, "error": "Unsupported image format (use PNG, JPG, or WebP)"}), "application/json")
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            for old_ext in LOGO_EXTS:
+                old_p = os.path.join(STATE_DIR, "custom-logo" + old_ext)
+                if old_ext != ext and os.path.exists(old_p):
+                    os.unlink(old_p)
+            dest = os.path.join(STATE_DIR, "custom-logo" + ext)
+            tmp = dest + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, dest)
+        except OSError as e:
+            return self._send(500, json.dumps({"ok": False, "error": f"Could not save logo: {e}"}), "application/json")
+        return self._json({"ok": True, "message": "Logo updated"})
 
     def _page(self, name):
         try:
