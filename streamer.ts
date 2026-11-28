@@ -544,10 +544,35 @@ async function pushSongTo(t: Target, song: string) {
   }
 }
 
+function resolveNowPlayingPath(targetPath: string): string {
+  try {
+    if (!fs.statSync(targetPath).isDirectory()) return targetPath;
+    const logs = fs.readdirSync(targetPath)
+      .filter((f) => /-playlog\.txt$/i.test(f))
+      .sort();
+    return logs.length ? path.join(targetPath, logs[logs.length - 1]) : "";
+  } catch {
+    return "";
+  }
+}
+
+function parseNowPlayingText(raw: string): string {
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return "";
+  let line = lines[lines.length - 1];
+  // Strip OtsAV playlog timestamp: "28-Nov-2026 16:45:10 Artist - Title"
+  line = line.replace(/^\d{1,2}-[A-Za-z]{3}-\d{4}\s+\d{2}:\d{2}:\d{2}\s+/, "");
+  // Clean leading "[Unknown] - " when artist tag is missing
+  line = line.replace(/^\[Unknown\]\s*-\s*/i, "");
+  return line.trim();
+}
+
 function readNowPlaying(): string {
   if (!CONFIG.nowPlayingFile) return "";
   try {
-    return fs.readFileSync(CONFIG.nowPlayingFile, "utf8").trim();
+    const file = resolveNowPlayingPath(CONFIG.nowPlayingFile);
+    if (!file) return "";
+    return parseNowPlayingText(fs.readFileSync(file, "utf8"));
   } catch {
     return "";
   }
@@ -932,8 +957,9 @@ const SETTINGS_BODY = `
   <p><button type="button" class="sec" id="refresh">Refresh devices</button></p>
 
   <h2>Song titles (optional)</h2>
-  <label class="f">File OtsAV writes the current song to</label>
-  <input type="text" id="nowPlayingFile" placeholder="C:\\OtsAV\\nowplaying.txt">
+  <label class="f">OtsAV Logs folder or now-playing text file</label>
+  <input type="text" id="nowPlayingFile" placeholder="C:\\OtsLabs\\Logs">
+  <div class="hint">Point to <code>C:\OtsLabs\Logs</code> (auto-reads today's <code>*-playlog.txt</code>) or any single <code>.txt</code> file.</div>
 
   <h2>Silence alert</h2>
   <div class="row">

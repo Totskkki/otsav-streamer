@@ -18,7 +18,7 @@ WantedBy=multi-user.target
 http:
   routers:
     radio-site-digos-router:
-      rule: Host(`radyoastigfm.online`) && (Path(`/`) || Path(`/index.html`) || Path(`/banner`) || Path(`/listen.m3u`) || Path(`/listen.pls`) || PathPrefix(`/app/`) || PathPrefix(`/api/`))
+      rule: Host(`radyoastigdigos.duckdns.org`) && (Path(`/`) || Path(`/index.html`) || Path(`/banner`) || Path(`/listen.m3u`) || Path(`/listen.pls`) || PathPrefix(`/app/`) || PathPrefix(`/api/`))
       priority: 100
       entryPoints:
         - websecure
@@ -26,7 +26,7 @@ http:
       tls:
         certResolver: letsencrypt
     shoutcast-digos-router:
-      rule: Host(`radyoastigfm.online`)
+      rule: Host(`radyoastigdigos.duckdns.org`)
       priority: 10
       entryPoints:
         - websecure
