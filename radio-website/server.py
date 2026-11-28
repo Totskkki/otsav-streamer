@@ -14,6 +14,7 @@ Settings come from .env (next to server.py) or environment variables.
 """
 import html
 import json
+import mimetypes
 import os
 import threading
 import time
@@ -42,7 +43,8 @@ def _load_dotenv(path):
         pass
 
 
-_load_dotenv(os.path.join(HERE, ".env"))
+ENV_FILE = os.environ.get("ENV_FILE") or os.path.join(HERE, ".env")
+_load_dotenv(ENV_FILE)
 
 ROOT = os.path.join(HERE, "site")
 PORT = int(os.environ.get("PORT", "8080"))
@@ -51,10 +53,18 @@ STATS_URL = os.environ.get("SHOUTCAST_STATS", "http://127.0.0.1:8000/stats?sid=1
 STREAM_URL = os.environ.get("STREAM_URL", "")          # empty = <this site>/;
 STATION = os.environ.get("STATION_NAME", "Radio")
 FACEBOOK = os.environ.get("FACEBOOK_URL", "")
+LOGO_FILE = os.environ.get("LOGO_FILE", "").strip()    # optional per-station logo path
 POLL_SECONDS = float(os.environ.get("POLL_SECONDS", "5"))
 HISTORY_MAX = int(os.environ.get("HISTORY_MAX", "30"))
 STATE_DIR = os.environ.get("STATE_DIRECTORY") or HERE
 HISTORY_FILE = os.path.join(STATE_DIR, "history.json")
+
+
+def _resolve_logo():
+    if not LOGO_FILE:
+        return None
+    candidate = LOGO_FILE if os.path.isabs(LOGO_FILE) else os.path.join(ROOT, LOGO_FILE)
+    return candidate if os.path.isfile(candidate) else None
 
 # ---------- now playing (cached so many visitors cost one request) ----------
 _np_cache = {"t": 0.0, "data": None}
@@ -175,12 +185,25 @@ class Handler(SimpleHTTPRequestHandler):
             return self._page("index.html")
         if path in ("/banner", "/banner.html"):
             return self._page("banner.html")
+        if path in ("/app/logo.png", "/app/og.png"):
+            logo_path = _resolve_logo()
+            if logo_path:
+                return self._serve_file(logo_path)
         if path.startswith("/app/"):
             inner = path[4:]  # "/app/logo.png" -> "/logo.png"
             if inner in ("/", "/index.html", "/banner.html"):
                 return self._send(404, "Not found", "text/plain")
             self.path = inner
         return super().do_GET()
+
+    def _serve_file(self, file_path):
+        try:
+            with open(file_path, "rb") as f:
+                data = f.read()
+        except OSError:
+            return self._send(404, "Not found", "text/plain")
+        ctype = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
+        self._send(200, data, ctype, {"Cache-Control": "public, max-age=3600"})
 
     def _page(self, name):
         try:

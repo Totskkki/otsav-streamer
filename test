@@ -1,0 +1,46 @@
+[Unit]
+Description=Radio website - Digos City
+After=network.target
+
+[Service]
+User=nobody
+WorkingDirectory=/opt/radio-site/radio-website
+StateDirectory=radio-site-digos
+Environment="ENV_FILE=/opt/radio-site/radio-website/.env.digos"
+ExecStart=/usr/bin/python3 /opt/radio-site/radio-website/server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+
+
+http:
+  routers:
+    radio-site-digos-router:
+      rule: Host(`radyoastigfm.online`) && (Path(`/`) || Path(`/index.html`) || Path(`/banner`) || Path(`/listen.m3u`) || Path(`/listen.pls`) || PathPrefix(`/app/`) || PathPrefix(`/api/`))
+      priority: 100
+      entryPoints:
+        - websecure
+      service: radio-site-digos-service
+      tls:
+        certResolver: letsencrypt
+    shoutcast-digos-router:
+      rule: Host(`radyoastigfm.online`)
+      priority: 10
+      entryPoints:
+        - websecure
+      service: shoutcast-digos-service
+      tls:
+        certResolver: letsencrypt
+  services:
+    radio-site-digos-service:
+      loadBalancer:
+        servers:
+          - url: http://187.127.114.8:8081
+        passHostHeader: true
+    shoutcast-digos-service:
+      loadBalancer:
+        servers:
+          - url: http://187.127.114.8:8010
+        passHostHeader: true
