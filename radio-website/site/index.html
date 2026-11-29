@@ -660,6 +660,172 @@
       border: 1px dashed var(--border);
     }
 
+    ul#hist:empty {
+      display: none;
+    }
+
+    /* Live Shoutbox / Chat */
+    .chat-card {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .chat-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .chat-head .lbl {
+      margin: 0;
+    }
+
+    .chat-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-dim);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    .chat-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      max-height: 260px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    }
+
+    .chat-list:empty {
+      display: none;
+    }
+
+    .chat-item {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      text-align: left;
+    }
+
+    .chat-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+
+    .chat-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-light);
+      word-break: break-word;
+    }
+
+    .chat-time {
+      font-size: 11px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      flex: none;
+    }
+
+    .chat-text {
+      font-size: 14px;
+      color: var(--text);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .chat-form {
+      display: grid;
+      grid-template-columns: 160px 1fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .chat-input {
+      width: 100%;
+      padding: 11px 13px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .chat-input::placeholder {
+      color: var(--text-dim);
+    }
+
+    .chat-input:focus {
+      border-color: var(--accent);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .chat-send {
+      padding: 11px 18px;
+      border-radius: 12px;
+      border: 0;
+      background: linear-gradient(135deg, var(--accent-light), var(--accent));
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      min-height: 44px;
+      transition: transform 0.14s ease, opacity 0.18s ease;
+    }
+
+    .chat-send:hover {
+      opacity: 0.94;
+      transform: translateY(-1px);
+    }
+
+    .chat-send:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .chat-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-dim);
+      min-height: 18px;
+    }
+
+    .chat-err {
+      color: #FCA5A5;
+      font-weight: 500;
+    }
+
+    @media (max-width: 680px) {
+      .chat-form {
+        grid-template-columns: 1fr;
+      }
+      .chat-send {
+        width: 100%;
+      }
+    }
+
     /* Facebook Live Notice */
     .note {
       display: flex;
@@ -855,6 +1021,24 @@
         </div>
       </aside>
     </main>
+
+    <section class="card chat-card" aria-label="Live shoutbox and song requests">
+      <div class="chat-head">
+        <span class="lbl">Live Shoutbox &amp; Song Requests</span>
+        <span class="chat-badge">Text only &bull; No links</span>
+      </div>
+      <ul class="chat-list" id="chatList"></ul>
+      <div class="empty" id="chatEmpty">No shoutouts yet. Say hi or request a song below!</div>
+      <form class="chat-form" id="chatForm" autocomplete="off">
+        <input class="chat-input" id="chatName" type="text" maxlength="30" placeholder="Your name" aria-label="Your name">
+        <input class="chat-input" id="chatText" type="text" maxlength="220" placeholder="Write a shoutout or song request..." aria-label="Message" required>
+        <button class="chat-send" id="chatSend" type="submit">Send</button>
+      </form>
+      <div class="chat-foot">
+        <span class="chat-err" id="chatErr" role="alert"></span>
+        <span id="chatChars">0 / 220</span>
+      </div>
+    </section>
 
     <footer>Keep this tab open to keep listening &bull; Press Space to play or pause</footer>
   </div>
@@ -1074,10 +1258,98 @@
         })
         .catch(function () { setStatus("Could not load station settings"); });
 
+      // Live shoutbox / song requests (renders via textContent only - zero HTML/XSS)
+      var chatList = document.getElementById("chatList");
+      var chatEmpty = document.getElementById("chatEmpty");
+      var chatForm = document.getElementById("chatForm");
+      var chatName = document.getElementById("chatName");
+      var chatText = document.getElementById("chatText");
+      var chatSend = document.getElementById("chatSend");
+      var chatErr = document.getElementById("chatErr");
+      var chatChars = document.getElementById("chatChars");
+      var lastChatId = 0;
+
+      try {
+        var savedName = localStorage.getItem("radioChatName");
+        if (savedName) chatName.value = savedName.slice(0, 30);
+      } catch (e) { /* ignore */ }
+
+      chatText.addEventListener("input", function () {
+        chatChars.textContent = chatText.value.length + " / 220";
+        if (chatErr.textContent) chatErr.textContent = "";
+      });
+
+      function renderChat(items) {
+        var stick = chatList.scrollTop + chatList.clientHeight >= chatList.scrollHeight - 24;
+        chatList.textContent = "";
+        chatEmpty.style.display = items.length ? "none" : "block";
+        items.forEach(function (it) {
+          var li = document.createElement("li");
+          li.className = "chat-item";
+          var meta = document.createElement("div");
+          meta.className = "chat-meta";
+          var nm = document.createElement("span");
+          nm.className = "chat-name";
+          nm.textContent = it.name || "Listener";
+          var tm = document.createElement("span");
+          tm.className = "chat-time";
+          tm.textContent = ago(it.t);
+          var msg = document.createElement("div");
+          msg.className = "chat-text";
+          msg.textContent = it.text || "";
+          meta.appendChild(nm);
+          meta.appendChild(tm);
+          li.appendChild(meta);
+          li.appendChild(msg);
+          chatList.appendChild(li);
+        });
+        var newestId = items.length ? items[items.length - 1].id : 0;
+        if (stick || newestId !== lastChatId) {
+          chatList.scrollTop = chatList.scrollHeight;
+        }
+        lastChatId = newestId;
+      }
+
+      function loadChat() {
+        fetch("/api/chat", { cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) { renderChat(d.items || []); })
+          .catch(function () { /* keep last messages */ });
+      }
+
+      chatForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        var nameVal = chatName.value.trim();
+        var textVal = chatText.value.trim();
+        if (!textVal) return;
+        chatErr.textContent = "";
+        chatSend.disabled = true;
+        try { if (nameVal) localStorage.setItem("radioChatName", nameVal); } catch (err) { /* ignore */ }
+        fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: nameVal, text: textVal })
+        })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+          .then(function (res) {
+            if (res.ok && res.data.ok) {
+              chatText.value = "";
+              chatChars.textContent = "0 / 220";
+              loadChat();
+            } else {
+              chatErr.textContent = (res.data && res.data.error) || "Could not send message.";
+            }
+          })
+          .catch(function () { chatErr.textContent = "Connection error. Please try again."; })
+          .finally(function () { chatSend.disabled = false; });
+      });
+
       poll();
       loadHistory();
+      loadChat();
       setInterval(poll, 8000);
       setInterval(loadHistory, 15000);
+      setInterval(loadChat, 4000);
     })();
   </script>
 </body>

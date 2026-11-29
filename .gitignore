@@ -18,6 +18,8 @@ __pycache__/
 *.pyc
 history.json
 history.json.tmp
+chat.json
+chat.json.tmp
 
 # OS / logs
 *.log
@@ -40,6 +42,8 @@ __pycache__/
 *.pyc
 history.json
 history.json.tmp
+chat.json
+chat.json.tmp
 
 # OS / logs
 *.log

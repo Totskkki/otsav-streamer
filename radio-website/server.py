@@ -18,6 +18,7 @@ import html
 import json
 import mimetypes
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -61,6 +62,11 @@ POLL_SECONDS = float(os.environ.get("POLL_SECONDS", "5"))
 HISTORY_MAX = int(os.environ.get("HISTORY_MAX", "30"))
 STATE_DIR = os.environ.get("STATE_DIRECTORY") or HERE
 HISTORY_FILE = os.path.join(STATE_DIR, "history.json")
+CHAT_FILE = os.path.join(STATE_DIR, "chat.json")
+CHAT_MAX = 60
+CHAT_NAME_MAX = 30
+CHAT_TEXT_MAX = 220
+CHAT_BODY_MAX = 2048
 MAX_LOGO_BYTES = 2 * 1024 * 1024
 LOGO_EXTS = (".png", ".jpg", ".webp")
 
@@ -154,6 +160,83 @@ def _record_loop():
         time.sleep(POLL_SECONDS)
 
 
+# ---------- live shoutbox / chat (strictly sanitized, no links/HTML) ----------
+_chat_lock = threading.Lock()
+_chat = []          # newest last: {"id": int, "t": int, "name": str, "text": str}
+_chat_seq = 0
+_chat_rates = {}    # ip -> list of recent post timestamps
+
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]+")
+_TAG_RE = re.compile(r"<[^>]*>")
+_LINK_RE = re.compile(
+    r"(?:https?://|ftp://|www\.|javascript:|data:|vbscript:|file:|"
+    r"\b[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|net|org|io|co|ph|online|xyz|top|site|info|biz|me|tv|cc|gg|ly|to|ru|cn|tk|ml|ga|cf|gq|link|click|shop|app|dev|exe|apk|zip|scr|bat|cmd|ps1)\b)",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_chat(name, text):
+    """Trim, strip control chars & HTML tags, and block links/scripts/malware payloads."""
+    raw_name = _CTRL_RE.sub(" ", str(name or ""))
+    raw_text = _CTRL_RE.sub(" ", str(text or ""))
+    if _LINK_RE.search(raw_name) or _LINK_RE.search(raw_text):
+        return None, None, "Links and file URLs are not allowed in chat."
+    if "<" in raw_text or ">" in raw_text or "<" in raw_name or ">" in raw_name:
+        raw_name = _TAG_RE.sub("", raw_name).replace("<", "").replace(">", "")
+        raw_text = _TAG_RE.sub("", raw_text).replace("<", "").replace(">", "")
+    clean_name = " ".join(raw_name.split())[:CHAT_NAME_MAX] or "Listener"
+    clean_text = " ".join(raw_text.split())
+    if not clean_text:
+        return None, None, "Please enter a message."
+    if len(clean_text) > CHAT_TEXT_MAX:
+        return None, None, f"Message must be {CHAT_TEXT_MAX} characters or less."
+    return clean_name, clean_text, None
+
+
+def _load_chat():
+    global _chat_seq
+    try:
+        with open(CHAT_FILE, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        for it in items[-CHAT_MAX:]:
+            if (isinstance(it, dict) and isinstance(it.get("name"), str)
+                    and isinstance(it.get("text"), str) and isinstance(it.get("t"), int)):
+                _chat_seq += 1
+                _chat.append({
+                    "id": _chat_seq,
+                    "t": it["t"],
+                    "name": it["name"][:CHAT_NAME_MAX],
+                    "text": it["text"][:CHAT_TEXT_MAX],
+                })
+    except Exception:
+        pass
+
+
+def _save_chat():
+    try:
+        os.makedirs(os.path.dirname(CHAT_FILE), exist_ok=True)
+        tmp = CHAT_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_chat, f)
+        os.replace(tmp, CHAT_FILE)
+    except Exception:
+        pass
+
+
+def _check_rate_limit(ip):
+    now = time.time()
+    recent = [ts for ts in _chat_rates.get(ip, []) if now - ts < 300]
+    if recent and now - recent[-1] < 5:
+        _chat_rates[ip] = recent
+        return "Please wait a few seconds before sending another message."
+    if len(recent) >= 10:
+        _chat_rates[ip] = recent
+        return "Too many messages. Please wait a few minutes."
+    recent.append(now)
+    _chat_rates[ip] = recent
+    return None
+
+
 # ---------- web handler ----------
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -191,6 +274,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/history":
             with _hist_lock:
                 return self._json({"items": list(_history)})
+        if path == "/api/chat":
+            with _chat_lock:
+                return self._json({"items": list(_chat)})
         if path == "/listen.m3u":
             body = f"#EXTM3U\n#EXTINF:-1,{STATION}\n{self._stream_url()}\n"
             return self._send(200, body, "audio/x-mpegurl",
@@ -226,8 +312,64 @@ class Handler(SimpleHTTPRequestHandler):
         ctype = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
         self._send(200, data, ctype, {"Cache-Control": "no-cache"})
 
+    def _client_ip(self):
+        fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return fwd or self.headers.get("X-Real-IP", "").strip() or (self.client_address[0] if self.client_address else "unknown")
+
+    def _handle_chat_post(self):
+        global _chat_seq
+        ct = self.headers.get("Content-Type", "")
+        if not ct.lower().startswith("application/json"):
+            return self._send(400, json.dumps({"ok": False, "error": "Invalid content type"}), "application/json")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > CHAT_BODY_MAX:
+            return self._send(400, json.dumps({"ok": False, "error": "Request too large"}), "application/json")
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8", "replace"))
+        except Exception:
+            return self._send(400, json.dumps({"ok": False, "error": "Invalid JSON"}), "application/json")
+        if not isinstance(payload, dict):
+            return self._send(400, json.dumps({"ok": False, "error": "Invalid payload"}), "application/json")
+        name, text, err = _sanitize_chat(payload.get("name"), payload.get("text"))
+        if err:
+            return self._send(400, json.dumps({"ok": False, "error": err}), "application/json")
+        ip = self._client_ip()
+        with _chat_lock:
+            rate_err = _check_rate_limit(ip)
+            if rate_err:
+                return self._send(429, json.dumps({"ok": False, "error": rate_err}), "application/json")
+            if _chat and _chat[-1]["name"] == name and _chat[-1]["text"] == text and time.time() - _chat[-1]["t"] < 60:
+                return self._send(429, json.dumps({"ok": False, "error": "Duplicate message"}), "application/json")
+            _chat_seq += 1
+            item = {"id": _chat_seq, "t": int(time.time()), "name": name, "text": text}
+            _chat.append(item)
+            if len(_chat) > CHAT_MAX:
+                del _chat[:-CHAT_MAX]
+            _save_chat()
+        return self._json({"ok": True, "item": item})
+
+    def do_DELETE(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path != "/api/chat":
+            return self._send(404, json.dumps({"ok": False, "error": "Not found"}), "application/json")
+        if not UPLOAD_TOKEN:
+            return self._send(403, json.dumps({"ok": False, "error": "Moderation disabled (set UPLOAD_TOKEN)"}), "application/json")
+        auth = self.headers.get("Authorization", "")
+        token = auth[7:].strip() if auth.startswith("Bearer ") else self.headers.get("X-Upload-Token", "").strip()
+        if not token or not hmac.compare_digest(token, UPLOAD_TOKEN):
+            return self._send(401, json.dumps({"ok": False, "error": "Invalid token"}), "application/json")
+        with _chat_lock:
+            _chat.clear()
+            _save_chat()
+        return self._json({"ok": True, "message": "Chat cleared"})
+
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
+        if path == "/api/chat":
+            return self._handle_chat_post()
         if path != "/api/logo":
             return self._send(404, json.dumps({"ok": False, "error": "Not found"}), "application/json")
         if not UPLOAD_TOKEN:
@@ -280,6 +422,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     _load_history()
+    _load_chat()
     threading.Thread(target=_record_loop, daemon=True).start()
     print(f"Radio site on http://{HOST}:{PORT}/  (stream: {STREAM_URL or 'same site /;'})", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
