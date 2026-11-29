@@ -200,6 +200,8 @@ class Handler(SimpleHTTPRequestHandler):
                     f"Title1={STATION}\nLength1=-1\nVersion=2\n")
             return self._send(200, body, "audio/x-scpls",
                               {"Content-Disposition": 'attachment; filename="listen.pls"'})
+        if path == "/robots.txt":
+            return self._send(200, "User-agent: *\nAllow: /\n", "text/plain; charset=utf-8", {"Cache-Control": "public, max-age=3600"})
         if path in ("/", "/index.html"):
             return self._page("index.html")
         if path in ("/banner", "/banner.html"):
