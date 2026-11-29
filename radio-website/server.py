@@ -13,6 +13,7 @@ Serves the files in ./site and small API endpoints:
 Settings come from .env (next to server.py) or environment variables.
 """
 import hmac
+import datetime
 import hmac
 import html
 import json
@@ -58,6 +59,9 @@ STATION = os.environ.get("STATION_NAME", "Radio")
 FACEBOOK = os.environ.get("FACEBOOK_URL", "")
 LOGO_FILE = os.environ.get("LOGO_FILE", "").strip()    # optional per-station logo path
 UPLOAD_TOKEN = os.environ.get("UPLOAD_TOKEN", "").strip()
+FB_PAGE_ID = os.environ.get("FB_PAGE_ID", "").strip()
+FB_PAGE_TOKEN = os.environ.get("FB_PAGE_TOKEN", "").strip()
+FB_GRAPH_VERSION = os.environ.get("FB_GRAPH_VERSION", "v21.0").strip() or "v21.0"
 POLL_SECONDS = float(os.environ.get("POLL_SECONDS", "5"))
 HISTORY_MAX = int(os.environ.get("HISTORY_MAX", "30"))
 STATE_DIR = os.environ.get("STATE_DIRECTORY") or HERE
@@ -237,6 +241,82 @@ def _check_rate_limit(ip):
     return None
 
 
+# ---------- Facebook Live comments (cached server-side, read-only) ----------
+_fb_cache = {"t": 0.0, "data": None}
+_fb_lock = threading.Lock()
+
+
+def _fb_graph_get(path, params):
+    q = urllib.parse.urlencode({**params, "access_token": FB_PAGE_TOKEN})
+    url = f"https://graph.facebook.com/{FB_GRAPH_VERSION}/{path}?{q}"
+    req = urllib.request.Request(url, headers={"User-Agent": "RadioSite/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _parse_fb_time(iso_str):
+    try:
+        s = str(iso_str or "").replace("Z", "+00:00")
+        if len(s) >= 5 and s[-5] in ("+", "-") and s[-3] != ":":
+            s = s[:-2] + ":" + s[-2:]
+        return int(datetime.datetime.fromisoformat(s).timestamp())
+    except Exception:
+        return int(time.time())
+
+
+def _clean_fb_text(raw, limit):
+    cleaned = _TAG_RE.sub("", _CTRL_RE.sub(" ", str(raw or ""))).replace("<", "").replace(">", "")
+    return " ".join(cleaned.split())[:limit]
+
+
+def fb_comments(force=False):
+    if not (FB_PAGE_ID and FB_PAGE_TOKEN):
+        return {"configured": False, "live": False, "videoUrl": "", "title": "", "items": []}
+    with _fb_lock:
+        if not force and _fb_cache["data"] is not None and time.time() - _fb_cache["t"] < 8:
+            return _fb_cache["data"]
+    data = {"configured": True, "live": False, "videoUrl": "", "title": "", "items": []}
+    try:
+        live_res = _fb_graph_get(
+            f"{FB_PAGE_ID}/live_videos",
+            {"broadcast_status": '["LIVE"]', "fields": "id,title,permalink_url", "limit": "1"},
+        )
+        vids = live_res.get("data") if isinstance(live_res, dict) else None
+        if isinstance(vids, list) and vids:
+            v = vids[0]
+            vid = str(v.get("id") or "")
+            if vid:
+                data["live"] = True
+                data["title"] = _clean_fb_text(v.get("title") or "", 120)
+                perm = str(v.get("permalink_url") or "")
+                data["videoUrl"] = perm if perm.startswith("http") else (f"https://www.facebook.com{perm}" if perm.startswith("/") else "")
+                cm_res = _fb_graph_get(
+                    f"{vid}/comments",
+                    {"order": "reverse_chronological", "limit": "30", "fields": "id,from{name},message,created_time"},
+                )
+                raw_items = cm_res.get("data") if isinstance(cm_res, dict) else []
+                parsed = []
+                for it in reversed(raw_items or []):
+                    msg = _clean_fb_text(it.get("message") or "", 240)
+                    if not msg:
+                        continue
+                    frm = it.get("from") if isinstance(it.get("from"), dict) else {}
+                    name = _clean_fb_text(frm.get("name") or "", CHAT_NAME_MAX) or "Facebook Viewer"
+                    parsed.append({
+                        "id": str(it.get("id") or ""),
+                        "t": _parse_fb_time(it.get("created_time")),
+                        "name": name,
+                        "text": msg,
+                    })
+                data["items"] = parsed
+    except Exception:
+        pass
+    with _fb_lock:
+        _fb_cache["t"] = time.time()
+        _fb_cache["data"] = data
+    return data
+
+
 # ---------- web handler ----------
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -277,6 +357,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/chat":
             with _chat_lock:
                 return self._json({"items": list(_chat)})
+        if path == "/api/fb-comments":
+            return self._json(fb_comments())
         if path == "/listen.m3u":
             body = f"#EXTM3U\n#EXTINF:-1,{STATION}\n{self._stream_url()}\n"
             return self._send(200, body, "audio/x-mpegurl",

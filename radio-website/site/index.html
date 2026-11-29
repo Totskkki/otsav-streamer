@@ -693,6 +693,81 @@
       border-radius: 999px;
     }
 
+    .chat-tabs {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      padding: 3px;
+      border-radius: 999px;
+    }
+
+    .chat-tabs.show {
+      display: inline-flex;
+    }
+
+    .chat-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.16s, color 0.16s;
+    }
+
+    .chat-tab.active {
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--text);
+    }
+
+    .chat-tab .fb-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-dim);
+    }
+
+    .chat-tab .fb-dot.on {
+      background: #22C55E;
+      box-shadow: 0 0 8px #22C55E;
+    }
+
+    .fb-pane {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .fb-pane.show {
+      display: flex;
+    }
+
+    .fb-comment-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--fb);
+      color: #fff;
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .fb-comment-cta:hover {
+      background: var(--fb-hover);
+    }
+
     .chat-list {
       list-style: none;
       margin: 0;
@@ -1025,18 +1100,31 @@
     <section class="card chat-card" aria-label="Live shoutbox and song requests">
       <div class="chat-head">
         <span class="lbl">Live Shoutbox &amp; Song Requests</span>
-        <span class="chat-badge">Text only &bull; No links</span>
+        <div class="chat-tabs" id="chatTabs">
+          <button type="button" class="chat-tab active" id="tabShoutbox">Shoutbox</button>
+          <button type="button" class="chat-tab" id="tabFb"><span class="fb-dot" id="fbDot"></span>FB Live</button>
+        </div>
+        <span class="chat-badge" id="chatBadge">Text only &bull; No links</span>
       </div>
-      <ul class="chat-list" id="chatList"></ul>
-      <div class="empty" id="chatEmpty">No shoutouts yet. Say hi or request a song below!</div>
-      <form class="chat-form" id="chatForm" autocomplete="off">
-        <input class="chat-input" id="chatName" type="text" maxlength="30" placeholder="Your name" aria-label="Your name">
-        <input class="chat-input" id="chatText" type="text" maxlength="220" placeholder="Write a shoutout or song request..." aria-label="Message" required>
-        <button class="chat-send" id="chatSend" type="submit">Send</button>
-      </form>
-      <div class="chat-foot">
-        <span class="chat-err" id="chatErr" role="alert"></span>
-        <span id="chatChars">0 / 220</span>
+
+      <div id="shoutboxPane">
+        <ul class="chat-list" id="chatList"></ul>
+        <div class="empty" id="chatEmpty">No shoutouts yet. Say hi or request a song below!</div>
+        <form class="chat-form" id="chatForm" autocomplete="off" style="margin-top:12px">
+          <input class="chat-input" id="chatName" type="text" maxlength="30" placeholder="Your name" aria-label="Your name">
+          <input class="chat-input" id="chatText" type="text" maxlength="220" placeholder="Write a shoutout or song request..." aria-label="Message" required>
+          <button class="chat-send" id="chatSend" type="submit">Send</button>
+        </form>
+        <div class="chat-foot" style="margin-top:8px">
+          <span class="chat-err" id="chatErr" role="alert"></span>
+          <span id="chatChars">0 / 220</span>
+        </div>
+      </div>
+
+      <div class="fb-pane" id="fbPane">
+        <ul class="chat-list" id="fbChatList"></ul>
+        <div class="empty" id="fbChatEmpty">Facebook Live comments will appear here automatically when the station goes live on Facebook.</div>
+        <a class="fb-comment-cta" id="fbLiveLink" href="#" target="_blank" rel="noopener" style="display:none">Comment on Facebook Live</a>
       </div>
     </section>
 
@@ -1344,12 +1432,89 @@
           .finally(function () { chatSend.disabled = false; });
       });
 
+      // Facebook Live comments (read-only via server-side Graph API)
+      var chatTabs = document.getElementById("chatTabs");
+      var chatBadge = document.getElementById("chatBadge");
+      var tabShoutbox = document.getElementById("tabShoutbox");
+      var tabFb = document.getElementById("tabFb");
+      var fbDot = document.getElementById("fbDot");
+      var shoutboxPane = document.getElementById("shoutboxPane");
+      var fbPane = document.getElementById("fbPane");
+      var fbChatList = document.getElementById("fbChatList");
+      var fbChatEmpty = document.getElementById("fbChatEmpty");
+      var fbLiveLink = document.getElementById("fbLiveLink");
+      var lastFbId = "";
+
+      function switchChatTab(which) {
+        var isFb = which === "fb";
+        tabShoutbox.classList.toggle("active", !isFb);
+        tabFb.classList.toggle("active", isFb);
+        shoutboxPane.style.display = isFb ? "none" : "block";
+        fbPane.classList.toggle("show", isFb);
+      }
+      tabShoutbox.addEventListener("click", function () { switchChatTab("shoutbox"); });
+      tabFb.addEventListener("click", function () { switchChatTab("fb"); });
+
+      function loadFbComments() {
+        fetch("/api/fb-comments", { cache: "no-store" })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (!d.configured) return;
+            chatTabs.classList.add("show");
+            chatBadge.style.display = "none";
+            fbDot.classList.toggle("on", !!d.live);
+            var linkUrl = d.videoUrl || info.facebookUrl || "";
+            if (linkUrl) {
+              fbLiveLink.href = linkUrl;
+              fbLiveLink.style.display = "inline-flex";
+            }
+            var items = d.items || [];
+            var stick = fbChatList.scrollTop + fbChatList.clientHeight >= fbChatList.scrollHeight - 24;
+            fbChatList.textContent = "";
+            if (!d.live) {
+              fbChatEmpty.textContent = "Facebook Live comments will appear here automatically when the station goes live on Facebook.";
+              fbChatEmpty.style.display = "block";
+              return;
+            }
+            fbChatEmpty.textContent = "Facebook Live is on air! Comments will appear here.";
+            fbChatEmpty.style.display = items.length ? "none" : "block";
+            items.forEach(function (it) {
+              var li = document.createElement("li");
+              li.className = "chat-item";
+              var meta = document.createElement("div");
+              meta.className = "chat-meta";
+              var nm = document.createElement("span");
+              nm.className = "chat-name";
+              nm.textContent = it.name || "Facebook Viewer";
+              var tm = document.createElement("span");
+              tm.className = "chat-time";
+              tm.textContent = ago(it.t);
+              var msg = document.createElement("div");
+              msg.className = "chat-text";
+              msg.textContent = it.text || "";
+              meta.appendChild(nm);
+              meta.appendChild(tm);
+              li.appendChild(meta);
+              li.appendChild(msg);
+              fbChatList.appendChild(li);
+            });
+            var newest = items.length ? items[items.length - 1].id : "";
+            if (stick || newest !== lastFbId) {
+              fbChatList.scrollTop = fbChatList.scrollHeight;
+            }
+            lastFbId = newest;
+          })
+          .catch(function () { /* keep last state */ });
+      }
+
       poll();
       loadHistory();
       loadChat();
+      loadFbComments();
       setInterval(poll, 8000);
       setInterval(loadHistory, 15000);
       setInterval(loadChat, 4000);
+      setInterval(loadFbComments, 8000);
     })();
   </script>
 </body>
