@@ -332,7 +332,8 @@ class Handler(SimpleHTTPRequestHandler):
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj), "application/json", {"Cache-Control": "no-store"})
@@ -345,7 +346,13 @@ class Handler(SimpleHTTPRequestHandler):
     def _stream_url(self):
         return STREAM_URL or (self._origin() + "/;")
 
+    def do_HEAD(self):
+        return self._dispatch(head=True)
+
     def do_GET(self):
+        return self._dispatch(head=False)
+
+    def _dispatch(self, head=False):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/api/info":
             return self._json({"name": STATION, "streamUrl": self._stream_url(), "facebookUrl": FACEBOOK})
@@ -383,7 +390,7 @@ class Handler(SimpleHTTPRequestHandler):
             if inner in ("/", "/index.html", "/banner.html"):
                 return self._send(404, "Not found", "text/plain")
             self.path = inner
-        return super().do_GET()
+        return super().do_HEAD() if head else super().do_GET()
 
     def _serve_file(self, file_path):
         try:
@@ -392,7 +399,7 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             return self._send(404, "Not found", "text/plain")
         ctype = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
-        self._send(200, data, ctype, {"Cache-Control": "no-cache"})
+        self._send(200, data, ctype, {"Cache-Control": "public, max-age=300"})
 
     def _client_ip(self):
         fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
