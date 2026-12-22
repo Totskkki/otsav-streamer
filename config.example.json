@@ -4,13 +4,19 @@
   "adminPort": 8000,
   "sourcePassword": "CHANGE_ME_SOURCE",
   "adminPassword": "CHANGE_ME_ADMIN",
-  "dshowDevices": ["Line in at rear panel (Blue) (Realtek High Definition Audio)"],
+  "dshowDevices": [
+    "Line in at rear panel (Blue) (Realtek High Definition Audio)"
+  ],
   "bitrate": 128,
   "nowPlayingFile": "C:\\OtsAV\\nowplaying.txt",
-  "dashboardPort": 3000,
+  "dashboardPort": 9690,
   "dashboardHost": "127.0.0.1",
   "dashboardPassword": "",
   "silenceDb": -50,
   "silenceSeconds": 10,
-  "station": { "name": "My Station", "genre": "Various", "public": 0 }
+  "station": {
+    "name": "My Station",
+    "genre": "Various",
+    "public": 0
+  }
 }

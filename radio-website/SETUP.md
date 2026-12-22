@@ -39,3 +39,10 @@ Use /banner as the video picture in OBS (Sources > + > Browser, 1280 x 720) and 
 
   Music muted on Facebook? Listen live without interruptions:
   https://radyoastig.duckdns.org/
+
+
+cd /opt/radio-site && sudo git pull
+# Magdagdag ng: UPLOAD_TOKEN=your-secret-token  sa .env at .env.digos
+sudo nano /opt/radio-site/radio-website/.env
+sudo nano /opt/radio-site/radio-website/.env.digos
+sudo systemctl restart radio-site radio-site-digos
