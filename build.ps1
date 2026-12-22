@@ -1,16 +1,18 @@
 # Builds the installer:  powershell -ExecutionPolicy Bypass -File .\build.ps1
-# Needs: Node.js (already installed), Inno Setup 6 (https://jrsoftware.org/isdl.php)
+# Needs: Node.js (already installed), Inno Setup 6 or 7 (https://jrsoftware.org/isdl.php)
 # Optional: put ffmpeg.exe in .\ffmpeg\ to bundle it inside the installer.
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 Write-Host "1/4 Installing build tools..."
-npm i -D esbuild typescript @types/node rcedit | Out-Null
+npm i -D esbuild typescript @types/node rcedit ssh2 @types/ssh2 | Out-Null
 
-Write-Host "2/4 Bundling streamer.ts into one file..."
+Write-Host "2/4 Bundling streamer.ts and setup.ts..."
 New-Item -ItemType Directory -Force build | Out-Null
 npx esbuild streamer.ts --bundle --platform=node --target=node20 --format=cjs --outfile=build/streamer.cjs
 if ($LASTEXITCODE -ne 0) { throw "esbuild failed" }
+npx esbuild setup.ts --bundle --platform=node --target=node20 --format=cjs "--external:cpu-features" "--external:*.node" --outfile=build/setup.cjs
+if ($LASTEXITCODE -ne 0) { throw "esbuild failed (setup.ts)" }
 
 Write-Host "3/4 Copying the Node runtime as otsav-streamer.exe..."
 $node = (Get-Command node).Source
@@ -40,12 +42,14 @@ if (Test-Path "ffmpeg\ffmpeg.exe") {
 
 Write-Host "4/4 Building the installer with Inno Setup..."
 $candidates = @(
+  "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+  "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
   "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
   "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
   "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 )
 $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $iscc) { throw "Inno Setup 6 not found. Install it from https://jrsoftware.org/isdl.php and run this again." }
+if (-not $iscc) { throw "Inno Setup not found. Install it from https://jrsoftware.org/isdl.php and run this again." }
 & $iscc "installer.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 

@@ -52,7 +52,7 @@ const DEFAULTS = {
   websiteUrl: "",                // optional public radio website URL (for logo upload)
   websiteToken: "",              // optional UPLOAD_TOKEN matching the website's .env
 
-  dashboardPort: 3000,
+  dashboardPort: 9690,           // the installer shortcuts use this port too
   dashboardHost: "127.0.0.1",    // "0.0.0.0" = reachable from other PCs (needs dashboardPassword)
   dashboardPassword: "",         // optional; login name is "admin"
 
